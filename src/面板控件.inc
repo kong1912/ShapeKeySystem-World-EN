@@ -95,8 +95,8 @@ void drawPanel(HDC target,RECT invalid){
         line(dc,px(1),px(69),px(659),px(69),tone.ochre);
         textAt(65,13,200,14,L"World ShapeKeys",brandFont,tone.brass);
         textAt(63,26,250,33,L"世界形态键",titleFont,tone.ink);
-        textAt(498,22,19,25,L"✧",strongFont,live.mode=="auto"&&live.face?tone.jade:tone.soft);
-        line(dc,px(576),px(28),px(576),px(42),tone.edge);
+        textAt(482,22,19,25,L"✧",strongFont,live.mode=="auto"&&live.face?tone.jade:tone.soft);
+        line(dc,px(560),px(28),px(560),px(42),tone.edge);
         glyph(dc,Glyph::Shield,px(19),px(84),px(13),tone.muted);
         textAt(39,78,59,25,outfit&&outfit->savePreview?L"存档预览":L"当前装备",smallFont,tone.muted);
         glyph(dc,Glyph::Book,px(19),px(115),px(13),tone.muted);
@@ -183,9 +183,9 @@ bool drawItem(const DRAWITEMSTRUCT& d){
             auto bottom=r;bottom.top=r.bottom-std::max(1,px(2));fill(dc,bottom,tone.brass);
         }
         if(id==ClosePanel){
-            auto badge=r;badge.left+=px(3);badge.right=badge.left+px(23);
+            auto badge=r;badge.left+=px(3);badge.right=badge.left+px(39);
             badge.top+=px(4);badge.bottom-=px(4);border(dc,badge,tone.edge);
-            type(dc,badge,L"F8",keyFont,tone.ink,DT_CENTER);
+            type(dc,badge,platform::popupKeyName,keyFont,tone.ink,DT_CENTER);
             range.left=badge.right+px(4);title=L"收起";
         }else if(id==MirrorButton){
             glyph(dc,Glyph::Detect,r.left+px(10),(r.top+r.bottom-px(15))/2,px(15),flag?buttonInk:tone.brass);

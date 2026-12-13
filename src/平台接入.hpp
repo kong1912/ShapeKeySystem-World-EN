@@ -11,6 +11,13 @@ inline constexpr wchar_t version[]=SKS_UI_WIDE(SKS_VERSION);
 #undef SKS_UI_WIDE
 #undef SKS_UI_WIDE_INNER
 inline constexpr char identity[]="world.shapekeys";
+// The Hub owns its shortcuts. Only the standalone worker uses this binding.
+inline constexpr int popupKeyId=1;
+inline constexpr UINT popupKey=VK_NEXT; // Page Down
+inline constexpr wchar_t popupKeyName[]=L"PgDn";
+inline bool popupKeyMessage(const MSG& msg) noexcept {
+    return !msg.hwnd&&msg.message==WM_HOTKEY&&msg.wParam==popupKeyId&&HIWORD(msg.lParam)==popupKey;
+}
 inline constexpr wchar_t displayName[]=L"形态键系统";
 inline constexpr wchar_t rootClass[]=L"WorldShapeKeys.HubPage.v1";
 inline constexpr wchar_t panelClass[]=L"WorldShapeKeysPanel";

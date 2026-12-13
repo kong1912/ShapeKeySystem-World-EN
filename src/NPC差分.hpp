@@ -113,7 +113,7 @@ struct Aliases {
     std::string loading;
     uint64_t requested{},version{};
     void reset(){++version;verified.clear();}
-    // F8 requests an exact-content check. Keep using only the immutable
+    // Opening the panel requests an exact-content check. Keep using only the immutable
     // bytes already verified and attached, never a new file from the same
     // path. A stale async result cannot publish across refresh or scene exit.
     void review(){

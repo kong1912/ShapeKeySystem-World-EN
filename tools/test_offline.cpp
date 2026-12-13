@@ -2,6 +2,7 @@
 // Synthetic inputs only. No game process, loader, game files or GPU required.
 #include "版本.hpp"
 #include "面板方案.hpp"
+#include "平台接入.hpp"
 #include <iostream>
 
 namespace {
@@ -63,6 +64,41 @@ Bytes triangle(bool relative = true, std::string target = "左眼", float frame 
     add(file, 1u); add(file, uint64_t(b.size())); add(file, crc32(b));
     file.insert(file.end(), b.begin(), b.end());
     return file;
+}
+
+void shortcutTest() {
+    namespace ui=platform;
+    MSG msg{};
+    msg.message=WM_HOTKEY;
+    msg.wParam=ui::popupKeyId;
+    msg.lParam=MAKELPARAM(0,VK_NEXT);
+    check(ui::popupKey==VK_NEXT && std::wstring_view(ui::popupKeyName)==L"PgDn"
+          && ui::popupKeyMessage(msg), "standalone Page Down");
+    for (const auto other : {VK_F8,VK_HOME,VK_F9,VK_PRIOR}) {
+        msg.lParam=MAKELPARAM(0,other);
+        check(!ui::popupKeyMessage(msg), "unexpected standalone shortcut");
+    }
+    msg.lParam=MAKELPARAM(0,VK_NEXT);
+    ++msg.wParam;
+    check(!ui::popupKeyMessage(msg), "different registration");
+    --msg.wParam;
+    msg.message=WM_KEYDOWN;
+    check(!ui::popupKeyMessage(msg), "ordinary key event");
+    ui::Registration r;
+    r.poll(0,nullptr,nullptr,nullptr);
+    check(r.allowShortcut(), "standalone when Hub absent");
+    WphApiV1 api{sizeof(WphApiV1),WPH_ABI_V1,
+        [](const WphPluginV1*, WphHandle* h)->WphResult { *h=7; return WPH_OK; },
+        [](WphHandle)->WphResult { return WPH_OK; }};
+    r.poll(900,&api,[](HWND,void*)->HWND {return nullptr;},nullptr);
+    check(!r.allowShortcut() && r.handle==7, "exclusive Hub entry");
+    r.recover();
+    check(!r.allowShortcut(), "Hub still retiring");
+    r.poll(1800,&api,nullptr,nullptr);
+    check(!r.handle && r.allowShortcut(), "restore PgDn after retirement");
+    r.stop();
+    check(!r.allowShortcut(), "no shortcut after shutdown");
+    std::cout << "PASS standalone PgDn only, Hub takeover, fallback and shutdown\n";
 }
 
 void modelTest() {
@@ -152,7 +188,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        modelTest(); timeTest(); profileTest(argv[1]);
+        shortcutTest(); modelTest(); timeTest(); profileTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;
     } catch (const std::exception& e) {

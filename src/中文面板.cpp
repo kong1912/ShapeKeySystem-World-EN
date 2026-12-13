@@ -502,8 +502,12 @@ void widgets(bool detailsOnly=false){
     auto button=[](int id,const wchar_t* t,int x,int y,int width,int height=28){
         return child(L"BUTTON",t,BS_OWNERDRAW|WS_TABSTOP,id,x,y,width,height);};
     if(!detailsOnly){
-        button(MirrorButton,L"打开表情镜",379,20,104,29);
-        stat(L"",LiveMode,520,27,54);if(!embedded)button(ClosePanel,L"F8   收起",581,22,61,25);
+        button(MirrorButton,L"打开表情镜",363,20,104,29);
+        stat(L"",LiveMode,504,27,54);
+        if(!embedded){
+            const auto label=std::wstring(platform::popupKeyName)+L"   收起";
+            button(ClosePanel,label.c_str(),565,22,77,25);
+        }
         auto slot=child(L"STATIC",L"等待装备载入形态键",SS_NOTIFY|SS_NOPREFIX|SS_ENDELLIPSIS,Slot,101,82,533,20);
         tip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,
             CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,wnd,nullptr,nullptr,nullptr);
@@ -532,7 +536,7 @@ void widgets(bool detailsOnly=false){
         stat(L"",Status,141,513,365);
     }
     // Skip the two large signal selectors until the first expansion in Hub.
-    // Standalone tests and F8 keep their original eager creation order.
+    // The standalone panel creates these controls immediately.
     if(embedded&&!expanded)return;
     stat(L"原生信号",SourceLabel,19,559,362);stat(L"驱动模式",ModeLabel,391,559,249);
     combo(Source,19,579,362);combo(Mode,391,579,250);

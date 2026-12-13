@@ -80,10 +80,10 @@
         const int mode=panel.uiMode.load();
         if(mode&&mode!=reportedUi){
             log(mode==101?"UI World Plugin Hub ABI 1 registered world.shapekeys":
-                mode==102?"UI standalone F8 (Hub not available)":
+                mode==102?"UI standalone PgDn (Hub not available)":
                 mode==103?"UI Hub page creation failed; retiring native entry":
-                mode==104?"UI retired Hub entry; standalone F8 restored":
-                mode==105?"UI Hub viewport class unavailable; standalone F8":
+                mode==104?"UI retired Hub entry; standalone PgDn restored":
+                mode==105?"UI Hub viewport class unavailable; standalone PgDn":
                 "UI Hub result="+std::to_string(mode)+" (1/5 retry, 2/3/6 fallback, 200+ unregister retry)");
             reportedUi=mode;
         }

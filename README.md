@@ -2,9 +2,11 @@
 
 让外观 MOD 自带的形态键跟随猎人的表情。角色眨眼、说话、转动视线时，插件会把游戏里的面部动作映射到模型上。你也可以单独调一个键，打开表情镜，从正面看效果。
 
-**正式版 1.0.0**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.0/ShapeKeySystem-World-v1.0.0.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
+**正式版 1.0.0 · PgDn 修订**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.0/ShapeKeySystem-World-v1.0.0.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
 
 适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader 和 DirectX 12。
+
+> **已下载过 1.0.0？** 本次保留版本号，独立面板的开关键由 F8 改为 **PgDn（Page Down）**。需要改键的用户请重新下载安装包并覆盖旧版。已接入 Hub 的快捷键保持不变。
 
 > **需要配套的外观 MOD。** 模型的 `.mod3` 文件必须带有 MHWKEYS v1 形态键数据。安装包只提供游戏插件，不含截图中的外观、角色模型或模型制作工具。
 
@@ -25,10 +27,10 @@
 
 | 安装情况 | 打开面板 |
 | --- | --- |
-| 单独使用本插件 | 在游戏前台按 **F8** |
+| 单独使用本插件 | 在游戏前台按 **PgDn（Page Down）** 打开或收起 |
 | 已接入 [World Plugin Hub](https://github.com/moon135246/WorldPluginHub) | 按 **Home** 或 **F9**，选择「形态键系统」。改过快捷键时以平台设置为准 |
 
-Hub 为可选项。成功接入后由平台管理开关，独立 F8 入口停用。GitHub 自动生成的 **Source code** 附件提供源码，安装游戏插件请选上面带版本号的 ZIP。
+Hub 为可选项。接入后只由平台管理开关，形态键插件不会额外监听 PgDn 或 F8。GitHub 自动生成的 **Source code** 附件提供源码，安装游戏插件请选上面带版本号的 ZIP。
 
 ### 2. 看一次眨眼
 
@@ -63,7 +65,7 @@ Hub 为可选项。成功接入后由平台管理开关，独立 F8 入口停用
 
 ## 更新日志
 
-**1.0.0 · 2026-12-13**　首次公开发布。包含原生表情跟随、单键预览、角色方案、独立表情镜、同场角色支持和可选的 Hub 面板。[查看完整更新日志](CHANGELOG.md)
+**1.0.0 · 2026-12-13**　首次公开发布，同日将独立面板快捷键改为 **PgDn**。包含原生表情跟随、单键预览、角色方案、独立表情镜、同场角色支持和可选的 Hub 面板。[查看完整更新日志](CHANGELOG.md)
 
 ## 致谢
 

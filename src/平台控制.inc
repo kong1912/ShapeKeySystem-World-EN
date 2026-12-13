@@ -1,4 +1,4 @@
-// The window class is shared by the Hub child and the F8 fallback. Never
+// The window class is shared by the Hub child and the standalone fallback. Never
 // install the shortcut on the Hub thread or run both interfaces at once.
 LRESULT CALLBACK canvasProcedure(HWND w,UINT msg,WPARAM wp,LPARAM lp) noexcept {
     try{return proc(w,msg,wp,lp);}
@@ -45,8 +45,8 @@ struct PanelWorker {
     HWND popup{};
     bool shortcut{};
     void key(bool enable){
-        if(enable&&!shortcut)shortcut=RegisterHotKey(nullptr,1,MOD_NOREPEAT,VK_F8)!=FALSE;
-        if(!enable&&shortcut){UnregisterHotKey(nullptr,1);shortcut=false;}
+        if(enable&&!shortcut)shortcut=RegisterHotKey(nullptr,platform::popupKeyId,MOD_NOREPEAT,platform::popupKey)!=FALSE;
+        if(!enable&&shortcut){UnregisterHotKey(nullptr,platform::popupKeyId);shortcut=false;}
     }
     void tick(uint64_t now){
         skin::appearance.process();saves.process();
@@ -101,7 +101,7 @@ void panelLoop(){
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0){
         if(!msg.hwnd&&msg.message==WM_TIMER&&msg.wParam==timer){worker.tick(GetTickCount64());continue;}
-        if(!msg.hwnd&&msg.message==WM_HOTKEY&&msg.wParam==1){worker.open();continue;}
+        if(worker.shortcut&&platform::popupKeyMessage(msg)){worker.open();continue;}
         if(worker.popup&&IsWindowVisible(worker.popup)){
             if(msg.message==WM_KEYDOWN&&msg.wParam==VK_ESCAPE){hide();continue;}
             if(IsDialogMessageW(worker.popup,&msg))continue;

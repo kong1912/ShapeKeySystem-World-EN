@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 namespace sks {
-// Data exchanged with the F8 thread is immutable, anonymous and has no
+// Data exchanged with the panel thread is immutable, anonymous and has no
 // profile handles, native objects, account identifiers or write targets.
 struct HunterStatus {
     unsigned slot{},confidence{},warmup{},retries{};

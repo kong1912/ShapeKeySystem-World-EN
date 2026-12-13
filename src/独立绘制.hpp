@@ -28,7 +28,7 @@ struct Camera {
     }
     void center(){offsetX=offsetY=0;zoom=1;}
     void reset(){yaw=pitch=0;center();}
-    // F8 can explicitly reload resources with the very same set of equipped parts.
+    // Opening the panel can explicitly reload resources with the very same set of equipped parts.
     // Retain user pan and focal length but never carry over mesh or pose objects.
     void reframe(const Outfit* previous,const Outfit& next){
         bool same=previous!=nullptr;
