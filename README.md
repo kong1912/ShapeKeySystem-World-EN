@@ -2,11 +2,11 @@
 
 让外观 MOD 自带的形态键跟随猎人的表情。角色眨眼、说话、转动视线时，插件会把游戏里的面部动作映射到模型上。你也可以单独调一个键，打开表情镜，从正面看效果。
 
-**正式版 1.0.0 · PgDn 修订**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.0/ShapeKeySystem-World-v1.0.0.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
+**正式版 1.0.1**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.1/ShapeKeySystem-World-v1.0.1.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
 
 适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader 和 DirectX 12。
 
-> **已下载过 1.0.0？** 本次保留版本号，独立面板的开关键由 F8 改为 **PgDn（Page Down）**。需要改键的用户请重新下载安装包并覆盖旧版。已接入 Hub 的快捷键保持不变。
+> **1.0.1 改善了抬眼时眼白露出过多的问题。** 轻微上视保持原有幅度，大幅抬眼时瞳孔上移更缓。玩家、队友和兼容 NPC 使用默认上视绑定时都会生效。从 1.0.0 覆盖升级即可，无需重新绑定或保存方案。
 
 > **需要配套的外观 MOD。** 模型的 `.mod3` 文件必须带有 MHWKEYS v1 形态键数据。安装包只提供游戏插件，不含截图中的外观、角色模型或模型制作工具。
 
@@ -22,7 +22,7 @@
 ### 1. 安装和打开
 
 1. 安装适用于当前游戏版本的 Stracker's Loader 及其前置，在游戏选项中开启 DX12。
-2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.0.0.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
+2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.0.1.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
 3. 按外观作者的说明安装带形态键的 MOD。在游戏里穿上对应外观，选档预览或进入据点后观察表情。使用内置方案时通常无需打开面板或保存设置。
 
 | 安装情况 | 打开面板 |
@@ -65,7 +65,11 @@ Hub 为可选项。接入后只由平台管理开关，形态键插件不会额�
 
 ## 更新日志
 
-**1.0.0 · 2026-12-13**　首次公开发布，同日将独立面板快捷键改为 **PgDn**。包含原生表情跟随、单键预览、角色方案、独立表情镜、同场角色支持和可选的 Hub 面板。[查看完整更新日志](CHANGELOG.md)
+**1.0.1 · 2026-12-14**　调整 16 套角色方案的自动上视幅度，保留左右眼独立控制和手动预览的完整范围。
+
+**1.0.0 · 2026-12-13**　首次公开发布，同日将独立面板快捷键改为 **PgDn**。包含原生表情跟随、单键预览、角色方案、独立表情镜、同场角色支持和可选的 Hub 面板。
+
+[查看完整更新日志](CHANGELOG.md)
 
 ## 致谢
 
