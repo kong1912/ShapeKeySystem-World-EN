@@ -1,0 +1,88 @@
+#pragma once
+#include "全身镜姿态.hpp"
+#include <atomic>
+#include <memory>
+
+namespace sks::mirror {
+enum class Mode {Automatic,Manual,Paused,Motion,Waiting};
+using Points=std::vector<Vec3>;
+struct ShapePose {
+    std::shared_ptr<const Points> points;
+    uint64_t epoch{},verified{};
+};
+struct Frame {
+    uint64_t serial{},generation{},revision{},created{};
+    Mode mode{};
+    Body body;
+    std::vector<ShapePose> shapes;
+    float left{},right{},jaw{};
+    bool eyeAndMouth=false;
+    bool sameOutfit(const Frame& other)const{
+        return body.outfit==other.body.outfit&&generation==other.generation&&
+            std::ranges::equal(shapes,other.shapes,[](const auto& a,const auto& b){return a.epoch==b.epoch;});
+    }
+    bool audited()const{
+        return std::any_of(shapes.begin(),shapes.end(),[](auto& s){return s.verified!=0;});
+    }
+};
+struct Link {
+    std::atomic<bool> stop=false,lightsWanted=true;
+    std::atomic<HWND> window=nullptr;
+    std::atomic<uint64_t> heartbeat=0;
+    std::atomic<std::shared_ptr<const Frame>> latest;
+    // A stalled producer cannot keep the last expression on screen indefinitely.
+    std::shared_ptr<const Frame> read(uint64_t now) const {
+        auto snapshot=latest.load();
+        const auto tick=heartbeat.load();
+        return now>tick+350 || stop.load()?nullptr:snapshot;
+    }
+};
+inline std::atomic<std::shared_ptr<Link>> active;
+inline std::atomic<bool> wanted=false;
+inline bool showing(){return wanted.load();}
+inline void invalidate() noexcept {
+    if(wanted.load())if(auto link=active.load())link->latest.store({});
+}
+inline std::shared_ptr<const Points> positions(const Bytes& bytes,unsigned stride){
+    check(stride>=12&&!bytes.empty()&&bytes.size()%stride==0&&bytes.size()/stride<=65535,"invalid position stream");
+    auto out=std::make_shared<Points>(bytes.size()/stride);
+    for(size_t i=0;i<out->size();++i)memcpy((*out)[i].data(),bytes.data()+i*stride,12);
+    return out;
+}
+inline uint32_t positionsCRC(const Points& points){
+    return crc32({reinterpret_cast<const uint8_t*>(points.data()),points.size()*sizeof(Vec3)});
+}
+struct Publisher {
+    uint64_t serial{};
+    // Positions are immutable and shared across consecutive frames until the next
+    // completed upload. Repeated skeleton/lighting updates never re-evaluate keys.
+    void push(Link& link,std::vector<ShapePose> shapes,const Weights* values,
+              uint64_t generation,uint64_t revision,Mode mode,Body&& body) {
+        if(link.stop.load()||!body.outfit||shapes.size()!=body.outfit->keyed.size()){
+            link.latest.store({});return;
+        }
+        for(size_t i=0;i<shapes.size();i++){
+            const auto& shape=shapes[i];
+            const auto& k=body.outfit->keyed[i];
+            if(k.slot>=slots||k.row>=body.outfit->pieces[k.slot].rows||!shape.points||
+               shape.points->size()!=k.vertices||!k.vertices){
+                link.latest.store({});return;
+            }
+        }
+        auto next=std::make_shared<Frame>();
+        const auto now=GetTickCount64();
+        next->serial=++serial;next->created=now;next->generation=generation;
+        next->mode=mode;next->revision=revision;next->shapes=std::move(shapes);
+        if(values){
+            auto value=[&](const char* name){
+                auto it=values->find(name);return it==values->end()?0.f:std::clamp(it->second,0.f,1.f);
+            };
+            next->eyeAndMouth=true;
+            next->left=value("eye_close_L");next->right=value("eye_close_R");next->jaw=value("mouth_a1");
+        }
+        next->body=std::move(body);
+        link.latest.store(std::move(next));link.heartbeat.store(now);
+    }
+};
+void toggle(HWND game,HWND panel,int dpi,const std::filesystem::path& folder);
+}

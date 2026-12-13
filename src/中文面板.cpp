@@ -1,0 +1,596 @@
+#define NOMINMAX
+#include "面板方案.hpp"
+#include <commctrl.h>
+#include <cwctype>
+#include <thread>
+#include "面板外观.hpp"
+#include "表情镜同步.hpp"
+#include "镜窗布局.hpp"
+#include "平台接入.hpp"
+#include "平台布局.hpp"
+
+namespace sks {
+namespace {
+constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部"};
+constexpr const char* modes[]={"","auto","manual","play","motion","off"};
+enum Id {Slot=101,MeshBox,Search,Category,Keys,Slider,Source,Release,ApplyTemplate,Save,Mode,Status,Description,Value,KeyTitle,SourceLabel,Stats,SaveState,ClearSearch,Calibrate,PreviewTongue,MarkTongue,CharacterBox,Advanced,ModeLabel,ZoneBrow,ZoneEye,ZoneCheek,ZoneMouth,ClosePanel,LiveMode,MirrorButton,NetworkView,PrevHunter,NextHunter,
+    PanelLight,PanelDark,MirrorLight,MirrorDark,LastControl=MirrorDark};
+platform::Registration registration;
+platform::Geometry geometry;
+HINSTANCE module{};
+HWND game{},wnd{},viewport{},tip{};
+bool embedded{},shownInHub{},arranging{};
+int popupDpi=96,scrollX{},scrollY{};
+void layoutHub(bool jump=false);
+bool updateFonts(int scale);
+void releaseCanvas(HWND w) noexcept;
+void refreshHubVisibility();
+int mirrorDpi();
+HFONT font{},titleFont{},smallFont{},monoFont{},strongFont{},brandFont{},headingFont{},keyFont{},buttonFont{};
+struct SurfaceBrushes {HBRUSH header{},back{},card{},field{};};
+SurfaceBrushes surfaces[2];
+const SurfaceBrushes& brushes(){return surfaces[skin::appearance.panelLight()?1:0];}
+skin::Portrait* portrait{};
+int hoverZone=-1;
+std::wstring equipmentCaption,health;
+bool cancelDrag=false;
+constexpr int panelWidth=660,compactHeight=550,diagnosticHeight=651,advancedHeight=685;
+PanelData* data{};int dpi=96;bool ready=false,shownOnce=false;
+std::shared_ptr<const Outfit> outfit;
+bool expanded=false,diagnostic=false;
+unsigned inspected{};
+std::shared_ptr<const OnlineStatus> network;
+RECT logical(int x,int y,int w,int height);
+RECT faceRect();
+int contentHeight(){return !expanded?compactHeight:diagnostic?diagnosticHeight:advancedHeight;}
+int diagnosticTop(){return embedded?geometry.advancedY:549;}
+RECT diagnosticRect(int x,int y,int width,int height){
+    if(!embedded)return logical(x,y,width,height);
+    auto mapX=[](int v){return 15+MulDiv(v-19,geometry.width-30,622);};
+    return logical(mapX(x),diagnosticTop()+y-549,mapX(x+width)-mapX(x),height);
+}
+int character=-1;
+struct KeyIndex {size_t row,key;};
+std::vector<KeyIndex> filtered;
+std::shared_ptr<const Profile> current;std::shared_ptr<const Control> legacy;InputPose live;
+int px(int n){return MulDiv(n,dpi,96);}
+HWND h(int id){return GetDlgItem(wnd,id);}
+std::wstring wide(const std::string& str){
+    if(str.empty())return {};
+    int n=MultiByteToWideChar(CP_UTF8,0,str.data(),int(str.size()),nullptr,0);
+    std::wstring w(n,0);MultiByteToWideChar(CP_UTF8,0,str.data(),int(str.size()),w.data(),n);return w;
+}
+std::wstring label(HWND item){
+    int n=GetWindowTextLengthW(item);std::wstring s(n+1,0);GetWindowTextW(item,s.data(),n+1);s.resize(n);return s;
+}
+void caption(int id,const std::wstring& text){if(label(h(id))!=text)SetWindowTextW(h(id),text.c_str());}
+void tell(const std::wstring& text){caption(Status,text);}
+void add(int id,const std::wstring& text){SendMessageW(h(id),CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));}
+int sel(int id){return int(SendMessageW(h(id),CB_GETCURSEL,0,0));}
+void select(int id,int i){SendMessageW(h(id),CB_SETCURSEL,i,0);}
+const KeyIndex* selection(){
+    int i=int(SendMessageW(h(Keys),LB_GETCURSEL,0,0));
+    return i>=0&&size_t(i)<filtered.size()?&filtered[i]:nullptr;
+}
+const EquippedRow* selectedRow(){
+    auto s=selection();return s?&outfit->rows[s->row]:nullptr;
+}
+const Mesh* mesh(){auto r=selectedRow();return r?r->mesh:nullptr;}
+const Key* key(){auto s=selection();return s?&outfit->rows[s->row].mesh->keys[s->key]:nullptr;}
+const RowId& rowId(){return selectedRow()->id;}
+const RowSettings* settingsFor(const EquippedRow* row){
+    if(!row||!current)return nullptr;
+    auto it=current->rows.find(row->id);return it==current->rows.end()?nullptr:&it->second;
+}
+const RowSettings* edited(){return settingsFor(selectedRow());}
+const catalog::Rule* reference(const EquippedRow& row,const std::string& name){
+    if(character<0)return nullptr;
+    const auto& keys=row.matches[character].keys;auto it=keys.find(name);
+    return it==keys.end()?nullptr:&catalog::rules[it->second];
+}
+void refreshCharacters(){
+    character=outfit->defaultChoice(*current);
+    SendMessageW(h(CharacterBox),CB_RESETCONTENT,0,0);
+    for(int i=0;i<int(outfit->combined.size());++i){
+        const auto& t=catalog::templates[i];
+        auto line=wide(t.label)+L"   "+std::to_wstring(outfit->combined[i].count)+L"/"+std::to_wstring(t.count);
+        if(i==character){
+            int n=drivenCount(*outfit,*current,i);
+            if(n!=outfit->combined[i].count)line+=L"  · 已绑定 "+std::to_wstring(n);
+        }
+        add(CharacterBox,line);
+    }
+    if(character==-2)add(CharacterBox,L"混合方案 · 分网格跟随");
+    select(CharacterBox,character==-2?int(outfit->combined.size()):character);
+    bool matched=catalog::suggested(outfit->combined,1)>=0;
+    EnableWindow(h(CharacterBox),matched);EnableWindow(h(ApplyTemplate),matched);
+}
+std::wstring lower(std::wstring s){for(auto& ch:s)ch=wchar_t(towlower(ch));return s;}
+int baseBinding(const std::string& name){
+    int result=-1;for(const auto& b:legacy->signals)if(b.name==name)result=int(b.channel);return result;
+}
+int rowBinding(const EquippedRow* target,const std::string& name){
+    auto row=settingsFor(target);if(row){if(row->suppressed.contains(name))return -1;auto i=row->bindings.find(name);if(i!=row->bindings.end())return i->second;}
+    return -2;
+}
+int binding(const std::string& name){return rowBinding(selectedRow(),name);}
+bool eligible(const EquippedRow& row,const Key& k,int category,const std::wstring& term){
+    if(!term.empty()&&lower(wide(k.name)).find(term)==std::wstring::npos)return false;
+    auto ref=reference(row,k.name);
+    if(category==1)return ref!=nullptr;
+    auto group=ref?std::string_view(ref->group):std::string_view{};
+    if(category==2)return k.name.starts_with("eye_")||k.name=="vrc.Blink"||k.name.starts_with("vrc.Looking_")||group=="eye"||group=="gaze";
+    if(category==3)return k.name.starts_with("eyebrow_")||group=="brow";
+    if(category==4)return k.name.starts_with("mouth_")||k.name.starts_with("vrc.v_")||k.name.starts_with("tongue_")||group=="mouth"||group=="jaw"||group=="tongue";
+    if(category==5){int b=rowBinding(&row,k.name);return (b==-2?baseBinding(k.name):b)>=0;}
+    if(category==7)return group=="nose_cheek"||k.name.starts_with("cheek")||k.name.starts_with("nose")||k.name.starts_with("other_pout");
+    if(category==6)return hasManual(*row.mesh,k,settingsFor(&row));
+    return true;
+}
+void sampleState(){
+    std::lock_guard guard(data->lock);current=data->effective;legacy=data->control;live=data->live;health=data->health;
+}
+std::wstring emptyEquipment(const Outfit* outfit){
+    if(!outfit)return L"等待猎人";
+    bool known=false,loading=false,mixed=false;ArmorLabel first;
+    for(auto& slot:outfit->slots){
+        if(!slot.resolved){loading=true;continue;}
+        if(slot.path.empty())continue;
+        auto label=armorLabel(slot.path);
+        if(known&&first.id!=label.id)mixed=true;
+        if(!known){first=std::move(label);known=true;}
+    }
+    if(!known)return L"等待猎人或装备载入";
+    if(loading)return L"正在核对装备";
+    if(mixed)return L"混搭装备  ·  未检测到形态键";
+    if(first.id.empty())return L"当前装备未检测到形态键";
+    return wide(first.name+"  ·  "+first.id+"  ·  未检测到形态键");
+}
+void showKey(bool updateSource){
+    const auto* m=mesh();const auto* k=key();const auto* edit=edited();
+    if(updateSource){
+        auto row=selectedRow();
+        if(!row&&outfit&&outfit->rows.size()==1)row=&outfit->rows.front();
+        equipmentCaption=row?wide(row->equipmentLabel):outfit&&!outfit->rows.empty()
+            ?std::to_wstring(outfit->rows.size())+L" 个带形态键的网格":emptyEquipment(outfit.get());
+        caption(Slot,equipmentCaption);
+    }
+    auto mode=current->mode.empty()?legacy->mode:current->mode;
+    bool can=m&&k&&outfit->slots[selectedRow()->part].drawable&&(m->relative?k->low<k->high:m->keys.front().frame<m->keys.back().frame);
+    EnableWindow(h(Slider),can);if(h(Source))EnableWindow(h(Source),m&&k&&m->relative);
+    EnableWindow(h(Release),m&&k&&edit&&(m->relative?edit->manual.contains(k->name):edit->time.has_value()));
+    caption(KeyTitle,k?(m->relative?wide(k->name):L"求值时间 · "+wide(k->name)):L"请选择形态键");
+    if(!k){caption(Value,L"");if(h(Source)){caption(SourceLabel,L"原生信号");select(Source,-1);}return;}
+    if(updateSource&&h(Source)){
+        SendMessageW(h(Source),CB_DELETESTRING,SignalCount+2,0);
+        int b=binding(k->name);
+        auto ref=reference(*selectedRow(),k->name);
+        if(b>=catalog::ruleBase|| (ref&&ref->formula>=0)){
+            const auto& r=b>=catalog::ruleBase?catalog::rules[b-catalog::ruleBase]:*ref;
+            add(Source,L"方案公式 · "+wide(r.name));
+        }
+        select(Source,m->relative?(b>=catalog::ruleBase?SignalCount+2:b+2):-1);
+    }
+    if(h(SourceLabel)){
+        const int inherited=baseBinding(k->name);
+        caption(SourceLabel,inherited>=0&&binding(k->name)==-2?std::wstring(L"原生信号 · 继承")+signalSpecs[inherited].label:L"原生信号");
+    }
+    auto driven=resolvePose(live,edit,*legacy,tongueWeight(live,edit,rowId()),m);
+    float lo=m->relative?k->low:m->keys.front().frame,hi=m->relative?k->high:m->keys.back().frame;
+    float v=driven.time;
+    if(m->relative){
+        v=mode=="off"?0:effectiveWeight(*k,driven.weights,&driven.enabled);
+    }else v=mode=="off"?lo:std::clamp(v,lo,hi);
+    int pos=hi>lo?int(std::lround(1000*std::clamp((v-lo)/(hi-lo),0.f,1.f))):0;
+    if(GetCapture()!=h(Slider)&&SendMessageW(h(Slider),TBM_GETPOS,0,0)!=pos)
+        SendMessageW(h(Slider),TBM_SETPOS,TRUE,pos);
+    wchar_t value[48];swprintf_s(value,L"%.3f",v);caption(Value,value);
+}
+struct KeyChoice {RowId row;std::string name;};
+KeyChoice selectedKey(){return key()?KeyChoice{rowId(),key()->name}:KeyChoice{};}
+std::wstring rowLabel(const EquippedRow& r){
+    return std::wstring(partNames[r.part])+L" · "+wide(r.meshLabel);
+}
+void fillKeys(KeyChoice prefer={}){
+    if(prefer.name.empty())prefer=selectedKey();
+    SendMessageW(h(Keys),WM_SETREDRAW,FALSE,0);SendMessageW(h(Keys),LB_RESETCONTENT,0,0);filtered.clear();
+    auto term=lower(label(h(Search)));int category=sel(Category);
+    int chosen=-1,preferred=-1,best=-1;
+    if(outfit)for(size_t r=0;r<outfit->rows.size();++r){
+        auto& row=outfit->rows[r];
+        for(size_t i=1;i<row.mesh->keys.size();++i){
+            const auto& k=row.mesh->keys[i];if(!eligible(row,k,category,term))continue;
+            int index=int(filtered.size());
+            if(row.id==prefer.row&&k.name==prefer.name)chosen=index;
+            int score=reference(row,k.name)?row.matches[character].count:0;
+            if(score>best){best=score;preferred=index;}
+            filtered.push_back({r,i});
+            auto line=wide(k.name);if(k.mute)line+=L"   · 静音";
+            if(outfit->rows.size()>1)line+=L"   ["+rowLabel(row)+L"]";
+            SendMessageW(h(Keys),LB_ADDSTRING,0,reinterpret_cast<LPARAM>(line.c_str()));
+        }
+    }
+    SendMessageW(h(Keys),LB_SETCURSEL,chosen>=0?chosen:preferred,0);
+    SendMessageW(h(Keys),WM_SETREDRAW,TRUE,0);InvalidateRect(h(Keys),nullptr,TRUE);
+    caption(Description,std::to_wstring(filtered.size())+L" / "+std::to_wstring(outfit?outfit->keyCount:0));
+    for(int id=ZoneBrow;id<=ZoneMouth;++id)InvalidateRect(h(id),nullptr,FALSE);
+    RECT face=faceRect();InvalidateRect(wnd,&face,FALSE);
+    showKey(true);
+}
+void reloadSlots(){
+    std::shared_ptr<const Outfit> fresh;
+    {std::lock_guard guard(data->lock);fresh=data->outfit;
+     current=data->effective;legacy=data->control;}
+    if(outfit==fresh)return;
+    if(GetCapture()==h(Slider)){
+        cancelDrag=true;
+        SendMessageW(h(Slider),WM_CANCELMODE,0,0);
+        if(GetCapture()==h(Slider))ReleaseCapture();
+        PostMessageW(wnd,WM_APP+8,0,0);
+    }
+    auto previous=selectedKey();filtered.clear();outfit=std::move(fresh);
+    auto badge=embedded?logical(geometry.keyX(),6,76,26):logical(38,78,61,25);InvalidateRect(wnd,&badge,FALSE);
+    refreshCharacters();fillKeys(previous);tell(L"");
+}
+#include "联机面板.inc"
+void refreshStatus(){
+    bool dirty=false,failed=false;{std::lock_guard guard(data->lock);dirty=data->dirty;failed=data->loadFailed;}
+    caption(SaveState,skin::appearance.unsaved()?L"主题仅本次生效":failed?L"原方案读取失败":dirty?L"有未保存的修改":L"方案已同步");
+    const wchar_t* modeLabel=L"等待驱动";
+    constexpr const wchar_t* modeNames[]={L"自动表情",L"手动权重",L"循环演示",L"游戏动作帧",L"已暂停"};
+    for(int i=1;i<6;++i)if(live.mode==modes[i])modeLabel=modeNames[i-1];
+    caption(LiveMode,health.empty()?modeLabel:health);
+    if(!expanded)return;
+    if(diagnostic){refreshNetwork();return;}
+    std::wstring str=live.mode=="auto"?L"等待原生脸部信号":L"自动表情模式可查看原生信号";
+    if(live.face){
+        int ch=-1;
+        if(auto k=key()){ch=binding(k->name);if(ch==-2)ch=baseBinding(k->name);}
+        if(ch>=0){
+            str=ch>=catalog::ruleBase?L"角色方案公式":std::wstring(signalSpecs[ch].label);
+            auto value=signalValue(ch,live,tongueWeight(live,edited(),rowId()));
+            str+=L" · ";str+=value?std::to_wstring(std::lround(*value*100))+L"%":L"采集中或缺少对应骨骼";
+        }else str=L"已读到 "+std::to_wstring(live.available.count())+L" 路原生信号";
+    }
+    auto selected=key();
+    bool tongue=selected&&binding(selected->name)==TongueCue;
+    ShowWindow(h(Calibrate),tongue?SW_HIDE:SW_SHOWNA);
+    ShowWindow(h(PreviewTongue),tongue?SW_SHOWNA:SW_HIDE);ShowWindow(h(MarkTongue),tongue?SW_SHOWNA:SW_HIDE);
+    if(tongue){
+        const auto* row=edited();bool marked=row&&row->tongueCue;
+        caption(MarkTongue,marked?L"清除动作帧":L"记住动作帧");
+        EnableWindow(h(MarkTongue),live.mode=="auto"&&(marked||live.motion!=UINT_MAX));
+        EnableWindow(h(PreviewTongue),live.mode=="auto"&&!(row&&row->manual.contains(selected->name)));
+        if(marked)str=L"已记动作 "+std::to_wstring(row->tongueCue->motion)+L" · 第 "+std::to_wstring(int(row->tongueCue->frame))+L" 帧";
+        else if(live.motion!=UINT_MAX)str=L"当前动作 "+std::to_wstring(live.motion)+L" · "+std::to_wstring(int(live.frame))+L" 帧";
+        else str=L"可试播，等待原生动作帧";
+        if(row&&row->manual.contains(selected->name))str=L"手动预览中 · 恢复跟随后可试播";
+        caption(SourceLabel,L"伸舌 · 自定动作触发");
+    }
+    EnableWindow(h(Calibrate),live.mode=="auto"&&live.face);caption(Stats,str);
+}
+template<class Change> bool edit(bool scoped,Change change){
+    std::lock_guard guard(data->lock);
+    if(data->outfit!=outfit||(scoped&&!mesh()))return false;
+    auto modified=std::make_shared<Profile>(*data->profile);
+    alignRows(*modified,*outfit);
+    if(scoped){
+        auto found=data->effective->rows.find(rowId());
+        if(found!=data->effective->rows.end())modified->rows[rowId()]=found->second;
+    }
+    change(*modified);data->profile=modified;data->resolve();
+    current=data->effective;data->dirty=true;return true;
+}
+void syncMode(){
+    if(!h(Mode))return;
+    const auto& active=current->mode;
+    for(int i=0;i<6;++i)if(active==modes[i]){select(Mode,i);break;}
+}
+void changeWeight(){
+    if(cancelDrag)return;
+    auto k=key();auto m=mesh();if(!k||!m)return;
+    const auto* previous=edited();
+    bool alreadyManual=previous&&(m->relative?previous->manual.contains(k->name):previous->time.has_value());
+    float lo=m->relative?k->low:m->keys.front().frame,hi=m->relative?k->high:m->keys.back().frame;
+    float value=std::lerp(lo,hi,float(SendMessageW(h(Slider),TBM_GETPOS,0,0))/1000);
+    if(edit(true,[&](Profile& p){
+        if((p.mode.empty()?legacy->mode:p.mode)=="off")p.mode="manual";
+        auto& e=p.rows[rowId()];if(m->relative)e.manual[k->name]=value;else e.time=value;
+    })){
+        if(!alreadyManual)InvalidateRect(h(Keys),nullptr,FALSE);
+        InvalidateRect(h(Slider),nullptr,FALSE);
+        syncMode();tell(L"手动预览中");showKey(false);refreshStatus();
+    }
+}
+void release(){
+    auto k=key();if(!k)return;
+    if(edit(true,[&](Profile& p){auto& r=p.rows[rowId()];if(mesh()->relative)r.manual.erase(k->name);else r.time.reset();})){
+        fillKeys();tell(L"已恢复跟随");refreshStatus();
+    }
+}
+void setBinding(){
+    auto k=key();int b=sel(Source)-2;if(!k||b< -2||b>SignalCount)return;
+    if(b==SignalCount){
+        auto ref=reference(*selectedRow(),k->name);
+        if(binding(k->name)>=catalog::ruleBase)b=binding(k->name);
+        else if(ref&&ref->formula>=0)b=catalog::source(int(ref-catalog::rules));
+        else return;
+    }
+    if(edit(true,[&](Profile& p){
+        auto& r=p.rows[rowId()];r.reviewed=true;if(b==-2)r.bindings.erase(k->name);else r.bindings[k->name]=b;
+        r.manual.erase(k->name);if(b>=0)p.mode="auto";
+    })){syncMode();refreshCharacters();fillKeys();tell(L"绑定已应用，保存方案后下次启动生效。");refreshStatus();}
+}
+void useTemplate(bool automatic){
+    int active=outfit->savedChoice(*current);
+    int next=automatic?catalog::suggested(outfit->combined,1,active):sel(CharacterBox);
+    if(next<0||next>=int(outfit->combined.size())||!outfit->combined[next].score()){
+        refreshCharacters();tell(L"当前装备没有可驱动的匹配键。");return;
+    }
+    if(edit(false,[&](Profile& p){
+        for(const auto& row:outfit->rows){
+            if(!row.mesh->relative)continue;
+            auto was=settingsFor(&row);int old=assignedTemplate(was,row.matches);
+            if(!row.matches[next].score()&&old<0)continue;
+            auto& r=p.rows[row.id];if(was)r=*was;
+            r.signature=row.signature;
+            if(!automatic||old!=next)applyCharacter(r,row.matches,next,*legacy);
+        }
+        p.mode="auto";
+    })){
+        character=next;refreshCharacters();syncMode();fillKeys();
+        tell((automatic?std::wstring(L"已自动识别 "):std::wstring(L"已套用 "))+wide(catalog::templates[next].label)
+             +L" · 绑定 "+std::to_wstring(drivenCount(*outfit,*current,next))+L" 项");
+        refreshStatus();
+    }
+}
+#include "面板保存.inc"
+bool inGame(){
+    auto fg=GetForegroundWindow();auto link=mirror::active.load();
+    return fg&&(fg==game||fg==wnd||(link&&fg==link->window.load()));
+}
+void advancedLayout(bool open);
+void hide(){if(embedded)return;bool focus=inGame();ShowWindow(wnd,SW_HIDE);if(diagnostic){diagnostic=false;advancedLayout(true);}if(focus&&IsWindow(game))SetForegroundWindow(game);}
+void toggle(){
+    if(IsWindowVisible(wnd)){hide();return;}
+    {std::lock_guard guard(data->lock);++data->reloadRequest;}
+    sampleState();reloadSlots();syncMode();showKey(true);refreshStatus();
+    if(!shownOnce){
+        RECT g=mirror::layout::client(game),p{};GetWindowRect(wnd,&p);
+        SetWindowPos(wnd,HWND_TOP,std::max(g.left,g.right-(p.right-p.left)-px(20)),std::max(g.top,g.top+(g.bottom-g.top-(p.bottom-p.top))/2),0,0,SWP_NOSIZE);
+    }
+    shownOnce=true;ShowWindow(wnd,SW_SHOW);SetForegroundWindow(wnd);
+}
+#include "面板控件.inc"
+void changeAppearance(int id){
+    bool mirrorStyle=id==MirrorLight||id==MirrorDark;
+    bool light=id==PanelLight||id==MirrorLight;
+    if(!skin::appearance.choose(mirrorStyle,light))return;
+    if(!mirrorStyle){
+        updateFonts(dpi);
+        if(embedded)SendMessageW(h(Slot),WM_SETFONT,reinterpret_cast<WPARAM>(geometry.narrowHeader()?smallFont:font),FALSE);
+        SetWindowTheme(h(Keys),light?L"Explorer":L"DarkMode_Explorer",nullptr);
+        // Keep the current native controls, IME, list position and slider.
+        // Recolour the complete viewport and the non-client list scrollbar.
+        RedrawWindow(embedded?viewport:wnd,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN);
+    }else{
+        for(int button:{MirrorLight,MirrorDark})InvalidateRect(h(button),nullptr,FALSE);
+    }
+    refreshStatus();
+}
+LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+    switch(msg){
+    case WM_PRINTCLIENT:{RECT r{};GetClientRect(w,&r);drawPanel(reinterpret_cast<HDC>(wp),r);return 0;}
+    case WM_PAINT:{PAINTSTRUCT ps;auto dc=BeginPaint(w,&ps);drawPanel(dc,ps.rcPaint);EndPaint(w,&ps);return 0;}
+    case WM_ERASEBKGND:return 1;
+    case WM_NCHITTEST:{
+        auto hit=DefWindowProcW(w,msg,wp,lp);POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&p);
+        return !embedded&&hit==HTCLIENT&&p.y>=0&&p.y<px(69)?HTCAPTION:hit;}
+    case WM_MOUSEWHEEL:if(diagnostic){POINT cursor{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&cursor);
+        if(cursor.y>=px(diagnosticTop())){browseNetwork(GET_WHEEL_DELTA_WPARAM(wp)<0?1:-1);return 0;}}break;
+    case WM_MOUSEMOVE:{
+        int next=skin::hitZone(faceRect(),GET_X_LPARAM(lp),GET_Y_LPARAM(lp));
+        if(next>=0){SetCursor(LoadCursorW(nullptr,IDC_HAND));TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);}
+        if(hoverZone!=next){hoverZone=next;auto r=faceRect();InvalidateRect(w,&r,FALSE);}return 0;}
+    case WM_MOUSELEAVE:if(hoverZone>=0){hoverZone=-1;auto r=faceRect();InvalidateRect(w,&r,FALSE);}return 0;
+    case WM_LBUTTONUP:{
+        int zone=skin::hitZone(faceRect(),GET_X_LPARAM(lp),GET_Y_LPARAM(lp));
+        if(zone>=0&&ready)pickZone(zone);return 0;}
+    case WM_NOTIFY:{
+        auto note=reinterpret_cast<NMHDR*>(lp);
+        if(note->code==TTN_GETDISPINFOW&&note->idFrom==reinterpret_cast<UINT_PTR>(h(Slot))){
+            reinterpret_cast<NMTTDISPINFOW*>(lp)->lpszText=equipmentCaption.data();return 0;
+        }
+        break;}
+    case WM_DRAWITEM:if(drawItem(*reinterpret_cast<DRAWITEMSTRUCT*>(lp)))return TRUE;break;
+    case WM_MEASUREITEM:{auto& m=*reinterpret_cast<MEASUREITEMSTRUCT*>(lp);m.itemHeight=px(m.CtlType==ODT_LISTBOX?26:24);return TRUE;}
+    case WM_CLOSE:if(!embedded)hide();return 0;
+    case WM_DESTROY:releaseCanvas(w);break;
+    case WM_TIMER:{
+        if(embedded&&ready)refreshHubVisibility();
+        if(ready&&(embedded?shownInHub:IsWindowVisible(wnd))){
+            caption(MirrorButton,mirror::showing()?L"关闭表情镜":L"打开表情镜");
+            bool faceActive=live.mode=="auto"&&live.face;
+            sampleState();reloadSlots();showKey(false);saves.display();refreshStatus();
+            if(faceActive!=(live.mode=="auto"&&live.face)){auto r=embedded?logical(geometry.cut-98,74,15,23):logical(498,22,19,25);InvalidateRect(w,&r,FALSE);}
+        }
+        return 0;}
+    case WM_APP+8:cancelDrag=false;return 0;
+    case WM_HSCROLL:if(ready&&reinterpret_cast<HWND>(lp)==h(Slider))changeWeight();return 0;
+    case WM_COMMAND:{
+        if(!ready||arranging)return 0;
+        int id=LOWORD(wp),ev=HIWORD(wp);
+        if(id==CharacterBox&&ev==CBN_SELCHANGE)useTemplate(false);
+        if(id==Category&&ev==CBN_SELCHANGE)fillKeys();
+        if(id==Search&&ev==EN_CHANGE)fillKeys();
+        if(id>=ZoneBrow&&id<=ZoneMouth&&ev==BN_CLICKED)pickZone(id-ZoneBrow);
+        if(!embedded&&id==ClosePanel&&ev==BN_CLICKED)hide();
+        if(id==MirrorButton&&ev==BN_CLICKED){
+            try{mirror::toggle(game,embedded?GetAncestor(wnd,GA_ROOT):wnd,mirrorDpi(),data->file.parent_path());}
+            catch(...){tell(L"表情镜窗口启动失败");}
+            caption(MirrorButton,mirror::showing()?L"关闭表情镜":L"打开表情镜");
+        }
+        if(id==ClearSearch&&ev==BN_CLICKED)SetWindowTextW(h(Search),L"");
+        if(id==Keys&&ev==LBN_SELCHANGE)showKey(true);
+        if(id==Release&&ev==BN_CLICKED)release();
+        if(id==Source&&ev==CBN_SELCHANGE)setBinding();
+        if(id==ApplyTemplate&&ev==BN_CLICKED)useTemplate(true);
+        if(id==Advanced&&ev==BN_CLICKED)advancedLayout(!expanded);
+        if(expanded&&id==NetworkView&&ev==BN_CLICKED){diagnostic=!diagnostic;advancedLayout(true);}
+        if(diagnostic&&(id==PrevHunter||id==NextHunter)&&ev==BN_CLICKED)browseNetwork(id==NextHunter?1:-1);
+        if(expanded&&!diagnostic&&ev==BN_CLICKED&&(id==Save||(id>=PanelLight&&id<=MirrorDark))&&
+           lp&&reinterpret_cast<HWND>(lp)==h(id)&&IsWindowEnabled(h(id))){
+            if(id==Save)save();else changeAppearance(id);
+        }
+        if(id==PreviewTongue&&ev==BN_CLICKED&&key()&&binding(key()->name)==TongueCue){
+            std::lock_guard guard(data->lock);
+            if(data->outfit==outfit){data->previewRow=rowId();data->previewStart=GetTickCount64();}
+        }
+        if(id==MarkTongue&&ev==BN_CLICKED&&key()&&binding(key()->name)==TongueCue){
+            sampleState();
+            if(edit(true,[&](Profile& p){
+                auto& cue=p.rows[rowId()].tongueCue;
+                if(cue)cue.reset();else if(live.motion!=UINT_MAX)cue=MotionCue{live.motion,live.frame};
+            })){tell(L"伸舌动作帧已更新。保存方案后，下次进入游戏会沿用。");refreshStatus();}
+        }
+        if(id==Calibrate&&ev==BN_CLICKED){
+            {std::lock_guard guard(data->lock);++data->neutralRequest;}
+            tell(L"已请求重采中性脸。采集时请保持自然表情约一秒。");
+        }
+        if(id==Mode&&ev==CBN_SELCHANGE){int i=sel(Mode);if(i>=0&&i<6){edit(false,[&](Profile& p){p.mode=modes[i];});tell(L"驱动模式已切换。");refreshStatus();}}
+        return 0;}
+    case WM_CTLCOLORSTATIC:{
+        int id=GetDlgCtrlID(reinterpret_cast<HWND>(lp));auto dc=reinterpret_cast<HDC>(wp);
+        if(id==LiveMode||embedded&&id==Slot){
+            bool dark=embedded&&id==LiveMode;
+            SetBkColor(dc,dark?skin::panelColors().bg:skin::panelColors().header);SetTextColor(dc,id==Slot?skin::panelColors().ink:skin::panelColors().jade);
+            return reinterpret_cast<LRESULT>(dark?brushes().back:brushes().header);
+        }
+        bool footer=id!=Value&&id!=KeyTitle;
+        SetBkColor(dc,footer?skin::panelColors().bg:skin::panelColors().card);
+        SetTextColor(dc,id==Value?skin::panelColors().brass:id==KeyTitle||id==Slot?skin::panelColors().ink:skin::panelColors().muted);
+        return reinterpret_cast<LRESULT>(footer?brushes().back:brushes().card);}
+    case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:{
+        auto dc=reinterpret_cast<HDC>(wp);SetBkColor(dc,skin::panelColors().field);SetTextColor(dc,skin::panelColors().ink);return reinterpret_cast<LRESULT>(brushes().field);}
+    }
+    return DefWindowProcW(w,msg,wp,lp);
+}
+constexpr bool additionalControl(int id){
+    switch(id){
+    case Save:case PanelLight:case PanelDark:case MirrorLight:case MirrorDark:
+    case SourceLabel:case ModeLabel:case Source:case Mode:case Stats:case Calibrate:case PreviewTongue:
+    case MarkTongue:case NetworkView:case PrevHunter:case NextHunter:return true;
+    default:return false;
+    }
+}
+LRESULT CALLBACK focusScroll(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
+HWND child(const wchar_t* type,const wchar_t* text,DWORD style,int id,int x,int y,int width,int height){
+    if(embedded&&wcscmp(type,L"STATIC")==0)style|=SS_CENTERIMAGE;
+    HWND item=CreateWindowExW(0,type,text,WS_CHILD|(embedded?0:WS_VISIBLE)|style,px(x),px(y),px(width),px(height),wnd,reinterpret_cast<HMENU>(INT_PTR(id)),nullptr,nullptr);
+    if(!item)return nullptr;
+    SendMessageW(item,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
+    if(embedded&&(style&WS_TABSTOP))SetWindowSubclass(item,focusScroll,2,0);
+    return item;
+}
+void widgets(bool detailsOnly=false){
+    auto stat=[](const wchar_t* text,int id,int x,int y,int width,int height=20){
+        return child(L"STATIC",text,SS_NOPREFIX|SS_LEFTNOWORDWRAP|SS_ENDELLIPSIS,id,x,y,width,height);};
+    auto combo=[](int id,int x,int y,int width){
+        auto box=child(L"COMBOBOX",L"",CBS_DROPDOWNLIST|CBS_OWNERDRAWFIXED|CBS_HASSTRINGS|WS_VSCROLL|WS_TABSTOP,id,x,y,width,300);
+        if(!embedded)SendMessageW(box,CB_SETITEMHEIGHT,(WPARAM)-1,px(22));
+        SetWindowSubclass(box,paintControl,1,0);return box;};
+    auto button=[](int id,const wchar_t* t,int x,int y,int width,int height=28){
+        return child(L"BUTTON",t,BS_OWNERDRAW|WS_TABSTOP,id,x,y,width,height);};
+    if(!detailsOnly){
+        button(MirrorButton,L"打开表情镜",379,20,104,29);
+        stat(L"",LiveMode,520,27,54);if(!embedded)button(ClosePanel,L"F8   收起",581,22,61,25);
+        auto slot=child(L"STATIC",L"等待装备载入形态键",SS_NOTIFY|SS_NOPREFIX|SS_ENDELLIPSIS,Slot,101,82,533,20);
+        tip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,
+            CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,wnd,nullptr,nullptr,nullptr);
+        TOOLINFOW info{sizeof(info)};info.hwnd=wnd;info.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
+        info.uId=reinterpret_cast<UINT_PTR>(slot);info.lpszText=LPSTR_TEXTCALLBACKW;
+        SendMessageW(tip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&info));
+        combo(CharacterBox,101,108,422);
+        if(!embedded)SendMessageW(h(CharacterBox),CB_SETDROPPEDWIDTH,px(422),0);
+        button(ApplyTemplate,L"自动识别角色",533,108,108,26);
+        child(L"STATIC",L"",SS_RIGHT|SS_NOPREFIX,Description,555,162,86,20);
+        child(L"EDIT",L"",ES_AUTOHSCROLL|WS_TABSTOP,Search,298,190,191,20);
+        SendMessageW(h(Search),EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(4),px(3)));
+        button(ClearSearch,L"清空",493,189,37,21);combo(Category,537,187,104);
+        for(auto s:{L"全部形态键",L"当前角色方案",L"眼部与视线",L"眉部",L"口部",L"已绑定信号",L"有手动权重",L"鼻部与面颊"})add(Category,s);
+        select(Category,0);
+        for(int i=0;i<4;++i)button(ZoneBrow+i,skin::zoneLabels[i],19+(i%2)*92,356+(i/2)*28,88,23);
+        child(L"LISTBOX",L"",LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_TABSTOP,Keys,226,219,415,188);
+        SetWindowTheme(h(Keys),skin::appearance.panelLight()?L"Explorer":L"DarkMode_Explorer",nullptr);
+        stat(L"",KeyTitle,95,432,383,25);child(L"STATIC",L"",SS_RIGHT|SS_NOPREFIX,Value,508,430,121,30);
+        SendMessageW(h(KeyTitle),WM_SETFONT,reinterpret_cast<WPARAM>(strongFont),FALSE);
+        SendMessageW(h(Value),WM_SETFONT,reinterpret_cast<WPARAM>(monoFont),FALSE);
+        child(TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,Slider,26,460,507,24);
+        SendMessageW(h(Slider),TBM_SETRANGE,TRUE,MAKELONG(0,1000));SendMessageW(h(Slider),TBM_SETPAGESIZE,0,50);
+        SetWindowSubclass(h(Slider),paintControl,1,0);button(Release,L"恢复跟随",545,461,84,23);
+        button(Advanced,L"展开高级设置",19,507,111,26);child(L"STATIC",L"",SS_RIGHT|SS_NOPREFIX|SS_CENTERIMAGE|SS_ENDELLIPSIS,SaveState,517,507,124,26);
+        stat(L"",Status,141,513,365);
+    }
+    // Skip the two large signal selectors until the first expansion in Hub.
+    // Standalone tests and F8 keep their original eager creation order.
+    if(embedded&&!expanded)return;
+    stat(L"原生信号",SourceLabel,19,559,362);stat(L"驱动模式",ModeLabel,391,559,249);
+    combo(Source,19,579,362);combo(Mode,391,579,250);
+    add(Source,L"沿用原配置");add(Source,L"不绑定");
+    for(auto& spec:signalSpecs)add(Source,spec.label);
+    for(auto s:{L"沿用原配置",L"自动表情",L"手动权重",L"循环演示",L"游戏动作帧",L"暂停并还原"})add(Mode,s);
+    button(NetworkView,L"同场诊断",332,610,97,27);
+    button(PrevHunter,L"上一位",495,554,68,24);button(NextHunter,L"下一位",573,554,68,24);
+    stat(L"",Stats,19,618,303);button(Calibrate,L"重采中性脸",544,610,97,27);
+    button(PreviewTongue,L"试播伸舌",439,610,98,27);button(MarkTongue,L"记住动作帧",544,610,97,27);
+    button(PanelLight,L"主界面浅色",71,650,46,25);button(PanelDark,L"主界面深色",117,650,46,25);
+    button(MirrorLight,L"表情镜浅色",237,650,46,25);button(MirrorDark,L"表情镜深色",283,650,46,25);
+    button(Save,L"保存方案",540,649,101,27);
+}
+void advancedLayout(bool open){
+    expanded=open;if(!open)diagnostic=false;
+    if(embedded&&open&&!h(NetworkView)){
+        widgets(true);
+        for(int id=Slot;id<=LastControl;id++)if(additionalControl(id)&&!h(id)){
+            for(int j=Slot;j<=LastControl;j++)if(additionalControl(j)&&h(j))DestroyWindow(h(j));
+            expanded=diagnostic=false;tell(L"无法展开高级设置，请重试。");return;
+        }
+        syncMode();
+    }
+    if(!diagnostic){
+        network.reset();inspected=0;
+        std::lock_guard guard(data->lock);data->wantNetwork=false;data->network.reset();
+    }else data->wantNetwork=!embedded||shownInHub;
+    if(h(NetworkView)){
+        caption(NetworkView,diagnostic?L"返回设置":L"同场诊断");
+        if(!embedded)SetWindowPos(h(NetworkView),nullptr,px(diagnostic?544:332),px(610),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        ShowWindow(h(NetworkView),open?SW_SHOWNA:SW_HIDE);
+        for(int id:{PrevHunter,NextHunter})ShowWindow(h(id),diagnostic?SW_SHOWNA:SW_HIDE);
+        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,Save})
+            ShowWindow(h(id),open&&!diagnostic?SW_SHOWNA:SW_HIDE);
+    }
+    caption(Advanced,open?L"收起高级设置":L"展开高级设置");
+    if(embedded){
+        layoutHub(open);
+        if(ready){showKey(true);refreshStatus();}
+        return;
+    }
+    bool options=open&&!diagnostic;
+    SetWindowPos(h(SaveState),nullptr,px(options?415:517),px(options?650:507),px(options?115:124),px(25),SWP_NOZORDER|SWP_NOACTIVATE);
+    RECT rect{0,0,px(panelWidth),px(contentHeight())},pos{};
+    AdjustWindowRectExForDpi(&rect,WS_POPUP|WS_CLIPCHILDREN,FALSE,WS_EX_TOOLWINDOW,dpi);
+    GetWindowRect(wnd,&pos);int height=rect.bottom-rect.top;
+    MONITORINFO mon{sizeof(mon)};GetMonitorInfoW(MonitorFromWindow(game,MONITOR_DEFAULTTONEAREST),&mon);
+    RECT g=mirror::layout::client(game);
+    int top=pos.left>=g.left&&pos.right<=g.right&&pos.top>=g.top&&pos.top<g.bottom?
+        mirror::layout::topWithin(g,mon.rcWork,pos.top,height):std::max(mon.rcWork.top,std::min(pos.top,mon.rcWork.bottom-height));
+    SetWindowPos(wnd,nullptr,pos.left,top,rect.right-rect.left,height,SWP_NOZORDER|SWP_NOACTIVATE);
+    InvalidateRect(wnd,nullptr,FALSE);if(ready){showKey(true);refreshStatus();}
+}
+#include "平台页面.inc"
+}
+void startPanel(PanelData& state){
+    static std::once_flag initialised;
+    std::call_once(initialised,[&]{data=&state;std::thread(panelLoop).detach();});
+}
+}

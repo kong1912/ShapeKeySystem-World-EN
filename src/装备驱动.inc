@@ -1,0 +1,390 @@
+// Only compared on the worker. No player identifiers or face data are logged.
+struct PairStats {
+    std::weak_ptr<instance::Bindings> local;
+    FacePose::Identity self{},peer{};
+    uint64_t next{},report{},localDraw{},peerDraw{};
+    unsigned samples{},fresh{},moved{},different{},bothBound{},observed{},aliases{};
+    std::array<float,3> last{};
+    bool have{},announced{};
+};
+struct Part {
+    Equipped id{};std::shared_ptr<Model> model;
+    ComPtr<ID3D12Resource> vb,source;std::vector<Region> rows;
+    instance::Routes routes;bool isolated{};
+    std::vector<PairStats> pairs;
+    FileStamp stamp{};uint64_t generation=0,reload=0;
+};
+struct Slot {
+    Part active;
+    std::unique_ptr<Part> waiting;
+    Retry retry;Visibility visibility;std::string fault;
+    bool ready=false,absent=false,loading=false;uint64_t epoch=0,next=0,lastAudit=0,lastError=0,auditRevision=0;
+    Equipped attempt{};
+    // Equipment changes are expected while hovering a different save or layered set.
+    // Stop using this generation now and re-resolve on the next tick, without retry debt.
+    void changed(){waiting.reset();ready=false;absent=false;next=0;retry.clear();}
+    void failed(uint64_t now,const char* why,unsigned index){
+        if(!retry.failures||now-lastError>=10000){log("slot "+std::to_string(index)+" suspended: "+why);lastError=now;}
+        ready=false;fault=why;retry.fail(now);next=retry.due;
+    }
+};
+struct Snapshot {
+    ComPtr<ID3D12Resource> buffer;
+    uint64_t offset;
+    Bytes bytes,basis;
+};
+struct FaceWindow {
+    RawFace data{};
+    bool ready{},good{},retry{},ambiguous{},confirmed{},used{},probed{};
+    FacePose::Identity owner{};
+    void clear(){ready=good=retry=ambiguous=confirmed=used=probed=false;owner={};}
+};
+struct Driver {
+    FaceWindow faceWindow;
+    ActorRef subject{};
+    std::unique_ptr<npc::Found> costume;
+    uint64_t encounter{},nextNpcReport{},layoutRetry{};
+    bool npcPoseReady{};
+    std::array<Slot,5> parts;
+    std::array<bool,5> isolate{};
+    Clock::time_point started{};
+    unsigned lastMotion=UINT_MAX;
+    std::string lastMode;
+    FacePose face;bool faceValid=false;
+    uint64_t nextSampleReport=0;
+    // A draw restore is evidence of recording, never a claim of visibility on screen.
+    uint64_t observedDraw{},lastDrawAt{},lastChangeAt{},sampleDue{},probes{},reused{};
+    uint64_t solved{},solvedRevision{},solvedGeneration{};
+    bool reusable{},hasCues{};
+    FacePose::Identity expected{};
+    bool currentFace() const{return FacePose::currentOwner(subject,expected);}
+    bool idleCandidate(uint64_t now){
+        uint64_t draw=0;
+        for(const auto& s:parts)if(s.ready)for(const auto& route:s.active.routes)
+            if(route.bindings)draw+=route.bindings->restored.load(std::memory_order_acquire);
+        if(draw!=observedDraw){if(draw)lastDrawAt=now;observedDraw=draw;}
+        return lastChangeAt&&now>=lastChangeAt+1500&&(!lastDrawAt||now>=lastDrawAt+1500)
+               &&now<sampleDue&&face.strength==1;
+    }
+    std::array<SlotView,5> worn{};
+    std::shared_ptr<const Profile> bound,committed;
+    int assignedScheme=-1;
+    uint64_t revision{},lastControl{};
+    bool hasModelKeys()const{
+        for(const auto& s:parts)if(s.ready&&s.active.model&&!s.active.model->meshes.empty())return true;
+        return false;
+    }
+    bool hasKeys()const{
+        for(const auto& slot:parts)if(slot.ready&&!slot.active.rows.empty())return true;
+        return false;
+    }
+};
+// A single worker owns these references for one tick, before the next roster refresh.
+struct PeerCopy {
+    Driver* driver;
+    unsigned index;
+    Region* row;
+    CopyOp op;
+    uint64_t epoch{},revision{};
+    Slot& slot()const{return driver->parts[index];}
+};
+using PeerCopies=std::vector<PeerCopy>;
+struct Runtime : Driver {
+    uint64_t nextSearch{},nextTrace{},controlVersion{};
+    Transfer gpu;
+    static constexpr unsigned hunterLanes=16;
+    static constexpr unsigned lanes=hunterLanes+npc::capacity;
+    std::array<std::unique_ptr<Driver>,lanes> visitors;
+    npc::Watch npcWatch;
+    uint64_t nextEncounter{},lastNpcStats{};
+    uintptr_t lastSelfRow{},lastSelfToken{};
+    LocalSeat frameSeat{};
+    instance::Routes routes;
+    bool testPrivate=false;
+    uint64_t rejectedDirect{},prunedUpdates{},auditBatches{},auditUs{},lastSnapshot{},lastAuditTrace{};
+    uint64_t totalSubmits{},totalAuditBatches{},peakWait{},sampleUs{},groupCount{};
+    struct LocalFrame {
+        InputPose input;
+        std::shared_ptr<const Profile> profile;
+        uint64_t revision{};
+        std::array<Region*,5> audited{};
+    } localFrame;
+    PeerCopies stagedCopies,checks;
+    std::vector<CopyOp> copies;
+#ifdef SKS_INJECT_TEST
+    std::function<void()> atCommit;
+#endif
+    unsigned visitorCount{},driverCount{},npcCount{};
+    mirror::Publisher reflection;
+    mirror::PoseReader reader;
+    void reflect(const InputPose& input,const Profile& profile,uint64_t revision,const std::array<Region*,5>& audited) noexcept {
+        if(!mirror::wanted.load()){
+            if(reader.layout)for(auto& s:parts)for(auto& r:s.active.rows)r.points.reset();
+            reader.release();return;
+        }
+        auto channel=mirror::active.load();if(!channel)return;
+        try{
+            auto invalidate=[&]{channel->latest.store({});reader.lastGood=0;reader.lighting={};};
+            if(gpu.broken){invalidate();return;}
+            std::array<Equipped,5> all{};
+            for(unsigned i=0;i<parts.size();i++){
+                auto& s=parts[i];
+                if(!s.ready){
+                    Equipped e{};
+                    if(equipped(subject,i,e)||!e.empty||i==1){invalidate();return;}
+                    continue;
+                }
+                if(s.active.generation!=generation||!stillEquipped(i,s.active.id)){invalidate();return;}
+                all[i]=s.active.id;
+            }
+            // Mirror the same LOD shown by the independent renderer, across all
+            // equipped parts. No profile, path, material or vertex count is fixed.
+            std::vector<mirror::KeyedMesh> layout;
+            std::vector<mirror::ShapePose> shapes;
+            const Weights* values=nullptr;
+            bool manual=false;
+            size_t vertices=0;
+            for(unsigned i=0;i<parts.size();i++){
+                auto& slot=parts[i];if(!slot.ready)continue;
+                auto& p=slot.active;
+                for(auto& r:p.rows){
+                    auto& m=*r.mesh;
+                    if(!(m.lod&1u)||m.count<4||m.indices<6)continue;
+                    vertices+=m.count;
+                    if(!r.evaluated||vertices>=1800000||m.ordinal>=mirror::rowLimit){invalidate();return;}
+                    if(!r.points)r.points=mirror::positions(r.last,m.stride);
+                    layout.push_back({i,m.ordinal,m.count,m.stride,r.basisCRC});
+                    shapes.push_back({r.points,slot.epoch,audited[i]==&r?r.serial:0});
+                    auto it=profile.rows.find({p.id.path,m.ordinal});
+                    if(it!=profile.rows.end()&&(!it->second.manual.empty()||it->second.time))manual=true;
+                    if(!values&&r.eyeAndMouth)values=&r.previous;
+                }
+            }
+            mirror::Body body;
+            if(!reader.collect(all.data(),body,generation,lastReload,layout,channel->lightsWanted.load())){
+                if(!reader.lastGood||GetTickCount64()-reader.lastGood>85)invalidate();
+                return;
+            }
+            using M=mirror::Mode;
+            auto mode=shapes.empty()?M::Waiting:input.mode=="off"?M::Paused:(manual||input.mode=="manual")?M::Manual:
+                input.mode!="auto"?M::Motion:input.face?M::Automatic:M::Waiting;
+            reflection.push(*channel,std::move(shapes),values,generation,revision,mode,std::move(body));
+        }catch(...){channel->latest.store({});}
+    }
+    std::list<Snapshot> recent;
+    // Only deduplicate immutable file work within one roster scan. Never carry
+    // a result across frames, queue changes or explicit reloads. Every owner
+    // still validates its own live attachment and the actual DX12 bytes.
+    struct ScanFile {
+        Equipped id;
+        fs::path file;
+        FileStamp stamp;
+        std::shared_ptr<Model> model;
+        bool read{};
+        bool matches(const Equipped& e) const{
+            return id.attachment.digest==e.attachment.digest&&!strcmp(id.rendered(),e.rendered())&&id.model==e.model&&id.backing==e.backing&&id.resource==e.resource&&id.va==e.va&&
+                id.size==e.size&&id.rows==e.rows&&id.indices==e.indices&&!strcmp(id.path,e.path);
+        }
+    };
+    std::vector<ScanFile> scanFiles;
+    bool inRosterScan{};
+    uint64_t fileReads{},fileShares{};
+    struct ScanScope {
+        Runtime& r;
+        explicit ScanScope(Runtime& value):r(value){r.scanFiles.clear();r.inRosterScan=true;}
+        ~ScanScope(){r.inRosterScan=false;r.scanFiles.clear();}
+    };
+    ModelCache cache;uint64_t generation=0,lastReload=0,lastCheck=0,lastReport=0;
+    Retry deviceRetry;
+    uint64_t writes=0,frames=0,submits=0,readbacks=0,cpuUs=0,gpuUs=0;
+
+    bool queueCurrent(){
+        ComPtr<ID3D12CommandQueue> q;q.Attach(renderQueue());
+        return q&&q.Get()==gpu.queue.Get()&&gpu.device&&SUCCEEDED(gpu.device->GetDeviceRemovedReason());
+    }
+    bool valid(unsigned i,const Part& p){
+        return generation==p.generation&&stillEquipped(i,p.id)&&queueCurrent();
+    }
+    // Keep only bounded, exact plugin-written bytes for a reused COM allocation.
+    // Never submit a "restore" to an object that was already detached by World.
+    void remember(Part& p){
+        if(p.isolated||!p.vb||p.vb->GetDesc().Width>(16ull<<20))return;
+        for(auto& r:p.rows){
+            recent.remove_if([&](auto& x){return x.buffer==p.vb&&x.offset==r.mesh->vertexOffset;});
+            if(r.last==r.mesh->neutral||r.last.size()>(4u<<20))continue;
+            recent.push_front({p.vb,r.mesh->vertexOffset,std::move(r.last),r.mesh->neutral});
+            while(recent.size()>8)recent.pop_back();
+        }
+    }
+    bool known(const Part& p,const Part& old,const Region& row){
+        auto offset=row.mesh->vertexOffset;
+        if(p.vb==old.vb)for(auto& r:old.rows)
+            if(r.mesh->vertexOffset==offset&&r.mesh->neutral==row.mesh->neutral&&
+               (r.last==row.last||r.scratch==row.last))return true;
+        for(auto& x:recent)if(x.buffer==p.vb&&x.offset==offset&&x.basis==row.mesh->neutral&&x.bytes==row.last)return true;
+        return false;
+    }
+    void status(const std::wstring& s){
+        std::lock_guard guard(panel.lock);panel.health=s;
+    }
+    bool device(uint64_t now){
+        if(gpu.state&&!gpu.broken&&queueCurrent())return true;
+        if(!deviceRetry.ready(now))return false;
+        instance::suspend();for(auto& v:visitors)v.reset();npcWatch.clear();
+        status(L"渲染重连");
+        for(auto& slot:parts){slot.waiting.reset();slot.ready=false;slot.next=0;}
+        if(!renderer.last.ok())renderer.warmAt=now+500;
+        if(!gpu.reset()){deviceRetry.fail(now);return false;}
+        try{
+            gpu.queue.Attach(renderQueue());check(bool(gpu.queue),"queue not ready");
+            gpu.open();++generation;deviceRetry.clear();
+            log("connected to World 421810 DX12 game queue generation="+std::to_string(generation));
+            return true;
+        }catch(const std::exception& ex){
+            if(!deviceRetry.failures)log(ex.what());
+            deviceRetry.fail(now);return false;
+        }
+    }
+#include "绘制准备.inc"
+    void refresh(unsigned index,uint64_t now){refresh(*this,index,now);}
+    void refresh(Driver& actor,unsigned index,uint64_t now){
+        const auto& subject=actor.subject;auto& parts=actor.parts;
+        const bool isolate=actor.isolate[index];
+        auto& slot=parts[index];auto& old=slot.active;Equipped e{};
+        if(!equipped(subject,index,e,actor.costume?&actor.costume->wear[index]:nullptr)){
+            slot.loading=e.loading;
+            slot.waiting.reset();slot.ready=false;slot.absent=false;slot.next=now+50;
+            if((e.actor&&old.id.actor&&e.actor!=old.id.actor)||slot.visibility.missing(now,e.empty)){
+                remember(old);old={};slot.retry.clear();slot.attempt={};slot.absent=e.empty;
+            }
+            return;
+        }
+        slot.loading=false;slot.absent=false;slot.visibility.seen();
+        if(!sameResource(e,slot.attempt)){
+            slot.waiting.reset();slot.retry.clear();slot.attempt=e;
+            if(old.id.model&&!sameResource(old.id,e)){remember(old);old={};slot.ready=false;}
+        }
+        if(!slot.retry.ready(now))return;
+        slot.next=now+250;
+        ScanFile standalone{};ScanFile* shared=nullptr;
+        if(inRosterScan)for(auto& f:scanFiles)if(f.matches(e)){shared=&f;break;}
+        if(!shared){
+            std::string path=e.rendered();
+            check((path.starts_with("pl\\")||(subject.nonPlayer()&&npc::privatePath(path)))&&path.find("..")==std::string::npos&&path.find(':')==std::string::npos,"unsupported path");
+            auto file=root/L"nativePC"/(path+".mod3");
+            standalone.id=e;standalone.file=file;standalone.stamp=stampOf(file);
+            if(inRosterScan){scanFiles.push_back(std::move(standalone));shared=&scanFiles.back();}
+            else shared=&standalone;
+        }
+        const auto& file=shared->file;
+        auto stamp=shared->stamp;
+        if(slot.ready&&(!old.model||isolate==old.isolated)&&sameResource(old.id,e)&&old.generation==generation&&old.stamp==stamp&&
+            (old.reload==lastReload||e.masked())){
+            // Masked paths are content-addressed. Their independent background
+            // review will revoke the link on any discrepancy. No reread here
+            // may substitute unverified bytes for the still-mounted model.
+            old.reload=lastReload;return;
+        }
+        if(auto* q=slot.waiting.get();q&&(!isolate||q->generation!=generation||q->reload!=lastReload||
+                !sameResource(q->id,e)||q->stamp!=stamp))slot.waiting.reset();
+        bool resume=bool(slot.waiting);
+        if(resume&&!prepareRenderer(now,true)){
+            slot.next=std::min<uint64_t>(now+100,renderer.due?renderer.due:now+50);
+            return;
+        }
+        Part candidate;candidate.id=e;candidate.generation=generation;candidate.stamp=stamp;candidate.reload=lastReload;
+        candidate.isolated=isolate;
+        if(resume){candidate=std::move(*slot.waiting);slot.waiting.reset();}
+        else if(stamp.size){
+            if(shared->read){candidate.model=shared->model;++fileShares;}
+            else{
+                ++fileReads;
+                if(e.masked()){
+                    auto bytes=readModelFile(file);
+                    check(e.attachment.digest==npc::hash(bytes.data(),bytes.size()),"NPC alias changed before decode");
+                    candidate.model=cache.loadBytes(file,true,std::move(bytes));
+                }else candidate.model=cache.reload(file);
+                shared->model=candidate.model;shared->read=true;
+            }
+        }
+        else check(stamp.modified==FileStamp{}.modified,"model is still being written");
+        check(stamp==stampOf(file),"model changing");
+        if(slot.ready&&isolate==old.isolated&&old.generation==generation&&sameResource(old.id,e)&&old.model==candidate.model){
+            old.reload=lastReload;old.stamp=stamp;return;
+        }
+        // Unsupported faces stay in the read-only roster. Do not allocate
+        // upload buffers or a private DX12 view for a character with no input.
+        if(candidate.model&&(!subject.nonPlayer()||actor.npcPoseReady)){
+            check(e.resource&&e.va,"waiting for keyed vertex buffer");
+            auto& vb=candidate.vb;
+            if(!resume)vb.Attach(retainBuffer(index,e));
+            check(bool(vb),"vertex resource disappeared");
+            auto desc=vb->GetDesc();
+            check(desc.Dimension==D3D12_RESOURCE_DIMENSION_BUFFER&&vb->GetGPUVirtualAddress()==e.va&&desc.Width>=e.size,"vertex resource mismatch");
+            D3D12_HEAP_PROPERTIES heap{};D3D12_HEAP_FLAGS flags{};
+            dx(vb->GetHeapProperties(&heap,&flags),"vertex heap");check(heap.Type==D3D12_HEAP_TYPE_DEFAULT,"unsupported vertex heap");
+            ComPtr<ID3D12Device> dev;dx(vb->GetDevice(IID_PPV_ARGS(&dev)),"vertex device");
+            check(dev.Get()==gpu.device.Get(),"different render device");
+            if(resume){
+                // Recheck the one saved neutral image once, not once per retry.
+                for(auto& row:candidate.rows){
+                    ++renderer.basisReads;
+                    auto bytes=row.checkedRead(gpu,vb.Get(),[&]{return valid(index,candidate);});
+                    check(bytes==row.mesh->neutral,"shared vertex contents changed during preparation");
+                }
+            }else for(auto& mesh:candidate.model->meshes){
+                size_t n=mesh.neutral.size();
+                check(mesh.vertexOffset<=e.size&&n<=e.size-mesh.vertexOffset,"vertex window exceeds resource");
+                Region row;row.mesh=&mesh;
+                row.basisCRC=crc32(mesh.neutral);
+                auto has=[&](const char* name){return std::any_of(mesh.keys.begin(),mesh.keys.end(),[&](auto& k){return k.name==name;});};
+                row.eyeAndMouth=has("eye_close_L")&&has("eye_close_R")&&has("mouth_a1");
+                row.upload=gpu.buffer(n,D3D12_HEAP_TYPE_UPLOAD);row.readback=gpu.buffer(n,D3D12_HEAP_TYPE_READBACK);
+                ++renderer.basisReads;row.last=row.checkedRead(gpu,vb.Get(),[&]{return valid(index,candidate);});
+                check(row.last==mesh.neutral||known(candidate,old,row),"GPU basis differs from installed MOD3");
+                log(std::string(e.path)+" row="+std::to_string(mesh.ordinal)+" vertices="+std::to_string(mesh.count)+" keys="+std::to_string(mesh.keys.size()-1)+" gpuBasisCRC="+std::to_string(crc32(row.last))+" fileBasisCRC="+std::to_string(row.basisCRC));
+                candidate.rows.push_back(std::move(row));
+            }
+            if(isolate){
+                // Clear only a verified, previously plugin-written pose. All
+                // subsequent poses live on actor-specific GPU allocations.
+                std::vector<CopyOp> restore;
+                for(auto& row:candidate.rows)if(row.last!=row.mesh->neutral)
+                    restore.push_back(row.stage(vb.Get(),row.mesh->neutral));
+                if(!restore.empty()){
+                    gpu.batch(restore,[&]{return valid(index,candidate);});
+                    for(auto& row:candidate.rows)row.last=row.mesh->neutral;
+                    if(old.vb==vb)for(auto& r:old.rows){r.last=r.mesh->neutral;r.points.reset();r.evaluated=false;}
+                    recent.remove_if([&](auto& x){return x.buffer==vb;});
+                }
+                if(waitingForRenderer(slot,candidate,now))return;
+                candidate.source=vb;
+                // IA still indexes from the original stream origin. No draw can reach
+                // bytes beyond the last validated keyed window (indices checked in decodeModel).
+                size_t extent=0;
+                for(auto& row:candidate.rows)extent=std::max(extent,size_t(row.mesh->vertexOffset)+row.mesh->neutral.size());
+                // Once withdrawn, drop only the worker copy. A plan still owned by
+                // the draw thread retains its own lease until the callback returns.
+                if(!slot.ready&&old.isolated)old.routes.clear();
+                std::shared_ptr<instance::DrawUse> lease;
+                auto owned=instance::Views::acquire(gpu,vb.Get(),subject,index,extent,generation,lease);
+                std::vector<CopyOp> init;
+                for(auto& row:candidate.rows){
+                    instance::Route route;
+                    check(instance::identify(route,e,index,*row.mesh,owned->GetGPUVirtualAddress()),"ambiguous instance geometry");
+                    route.queue=gpu.queue.Get();
+                    route.bindings=std::make_shared<instance::Bindings>();route.bindings->use=lease;
+                    if(subject.peer())candidate.pairs.emplace_back();
+                    candidate.routes.push_back(route);
+                    init.push_back(row.stage(owned.Get(),row.mesh->neutral));
+                }
+                gpu.batch(init,[&]{return valid(index,candidate);});
+                vb=std::move(owned);
+                log(std::string("instance ready ")+(subject.nonPlayer()?"npc"+std::to_string(subject.character.number):subject.peer()?"peer":"local")+" slot="+std::to_string(index));
+            }
+        }
+        check(valid(index,candidate),"candidate expired");
+        if(slot.retry.failures)log("slot "+std::to_string(index)+" recovered");
+        if(old.vb!=candidate.vb&&old.vb!=candidate.source)remember(old);
+        old=std::move(candidate);++slot.epoch;slot.ready=true;slot.retry.clear();slot.lastAudit=0;
+    }

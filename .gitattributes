@@ -1,0 +1,18 @@
+* text=auto
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.cpp text eol=lf
+*.hpp text eol=lf
+*.inc text eol=lf
+*.hlsl text eol=lf
+*.rc text eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.png binary
+# Preserve the checked source and license bytes from upstream.
+third_party/** -text
+licenses/** -text
+**/WorldShapeKeys/licenses/* -text
+LICENSE text eol=lf

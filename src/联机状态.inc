@@ -1,0 +1,104 @@
+    uint64_t nextDiagnostic{};
+    static const wchar_t* describeFault(std::string_view why){
+        auto found=[&](const char* word){return why.find(word)!=why.npos;};
+        if(found("NPC alias"))return L"差分缓存已变化";
+        if(found("memory limit"))return L"独立缓冲已达上限";
+        if(found("basis")||found("neutral")||found("contents changed"))return L"中性顶点不符";
+        if(found("readback"))return L"显卡读回异常";
+        if(found("device")||found("queue"))return L"渲染设备变化";
+        if(found("geometry"))return L"网格无法唯一匹配";
+        if(found("vertex")||found("buffer"))return L"等待顶点资源";
+        if(found("expired")||found("stale"))return L"装备已切换";
+        if(found("model")||found("MOD3"))return L"模型校验未通过";
+        return L"部位校验未通过";
+    }
+    HunterStatus describe(const Driver& d,unsigned slot,bool self,uint64_t now,uint64_t tick,const Profile* profile){
+        HunterStatus row;row.slot=slot;row.local=self;
+        const auto age=[&](uint64_t t){return t&&t<=tick?tick-t:0;};
+        const auto& f=d.face;
+        if(d.subject.nonPlayer()){
+            row.npc=d.subject.character.number;row.joints=f.npcRig.count;
+            row.compatible=d.subject.character.face&&f.rig.face&&f.npcRig.compatible;
+            row.feline=f.npcRig.feline;row.closedRest=f.npcScale.squintReference;row.integrated=d.subject.actor==d.subject.character.face;
+        }
+        row.automatic=d.lastMode=="auto";
+        row.confidence=f.calibration.credible;row.warmup=f.calibration.valid;
+        row.ageSample=age(f.lastSample);row.ageChange=age(f.lastChange);
+        row.touched=f.hasConfirmed;row.probe=d.faceWindow.probed;
+        row.shortHold=d.faceWindow.used&&!d.faceWindow.confirmed&&!row.probe;
+        uint64_t last=0;
+        bool waiting=false,loading=false,mixed=false;
+        std::string first,primary;
+        for(auto& s:d.parts){
+            auto& p=s.active;
+            if(s.retry.failures&&!row.retries){
+                row.fault=describeFault(s.fault);row.retries=s.retry.failures;
+                row.wait=s.retry.due>now?s.retry.due-now:0;
+            }
+            if(!s.ready){
+                waiting|=bool(s.waiting);
+                loading|=s.loading||!s.absent;
+                if(!s.waiting)continue;
+            }
+            auto& visible=s.ready?p:*s.waiting;
+            const auto& e=visible.id;
+            if(!e.path[0])continue;
+            auto set=armorLabel(e.path);
+            if(set.id.empty())continue;
+            auto title=set.name+"  "+set.id;
+            if(first.empty())first=title;
+            if(first!=title)mixed=true;
+            if(visible.rows.empty()&&!(row.npc&&visible.model&&!visible.model->meshes.empty()))continue;
+            row.keyed=true;
+            if(primary.empty())primary=title;
+            if(!s.ready)continue;
+            for(auto& r:p.routes)if(r.bindings)last=std::max(last,r.bindings->lastDraw.load(std::memory_order_acquire));
+        }
+        row.suit=primary.empty()?first:primary;
+        if(mixed)row.suit=primary.empty()?"混搭装备":"混搭 · "+row.suit;
+        // Include legacy profiles that predate the explicit character row.
+        if(row.keyed&&profile){
+            const int choice=self?panel.outfit->defaultChoice(*profile):d.assignedScheme;
+            if(choice>=0)row.scheme=catalog::templates[choice].label;
+            else if(choice==-2)row.scheme="多方案";
+        }
+        if(waiting&&row.scheme.empty())row.scheme="待识别";
+        row.independent=std::any_of(routes.begin(),routes.end(),[&](const auto& r){return r.id.owner==d.subject;});
+        row.drawn=last!=0;row.ageDraw=age(last);
+        const bool signal=self?localFrame.input.face:d.faceWindow.used;
+        if(!presentActor(d.subject)||d.faceWindow.ambiguous)row.status=L"身份失效";
+        else if(row.retries)row.status=L"部位重试";
+        else if(waiting)row.status=L"等待初始化";
+        else if(d.costume&&d.costume->collision)row.status=L"换装交接中";
+        else if(d.costume&&d.costume->waiting&&!row.keyed)row.status=d.costume->missing?L"差分来源待核":L"核对差分";
+        else if(!row.keyed)row.status=loading?L"正在装载":L"无形态键";
+        else if(row.npc&&!d.subject.character.face)row.status=L"未找到原脸";
+        else if(row.npc&&!row.compatible)row.status=f.rig.face?L"骨架不适用":L"等待原生脸";
+        else if(!row.automatic)row.status=d.lastMode=="off"?L"已暂停":L"本机控制";
+        else if(!signal)row.status=L"缺少信号";
+        else if(row.shortHold)row.status=L"短时缺帧";
+        else if((row.independent&&(!last||row.ageDraw>=1500))||(!self&&!row.independent))row.status=L"等待绘制";
+        else {row.status=row.ageChange>=350?L"正常保持":L"原生更新";row.healthy=true;}
+        return row;
+    }
+    void diagnostics(const Roster& seen,uint64_t now,const wchar_t* paused=nullptr){
+        if(!panel.wantNetwork.load(std::memory_order_relaxed)){nextDiagnostic=0;return;}
+        if(now<nextDiagnostic)return;
+        nextDiagnostic=now+250;
+        auto info=std::make_shared<OnlineStatus>();auto tick=GetTickCount64();
+        info->published=tick;info->invalid=seen.unanchored||paused;info->loading=seen.assembling;
+        info->renderer=renderer.last.ok();info->setup=paused?paused:renderer.last.label();
+        info->attempts=renderer.attempts;info->detail=renderer.last.detail;info->prepareUs=renderer.lastUs;
+        info->retry=renderer.due>now?renderer.due-now:0;
+        info->bytes=instance::Views::allocated.load();info->peak=instance::Views::high.load();
+        info->budget=instance::Views::limit;info->recycles=instance::Views::recycled.load();
+        info->denials=instance::Views::denied.load();
+        if(!paused&&subject.actor){
+            info->people.push_back(describe(*this,seen.homeSlot,true,now,tick,localFrame.profile.get()));
+            for(unsigned k=0;k<visitors.size();++k)if(auto* v=visitors[k].get())
+                info->people.push_back(describe(*v,k+1,false,now,tick,v->bound.get()));
+        }
+        for(auto& r:info->people){info->keyed+=r.keyed;info->separate+=r.independent;info->npcs+=r.npc!=0;}
+        std::lock_guard guard(panel.lock);
+        if(panel.wantNetwork)panel.network=std::move(info);
+    }

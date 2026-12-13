@@ -1,0 +1,35 @@
+#pragma code_page(65001)
+#include <winver.h>
+#include "版本.hpp"
+
+201 RCDATA "pl106_常态.png"
+202 RCDATA "pl106_眼部选中.png"
+
+1 VERSIONINFO
+ FILEVERSION SKS_FILE_VERSION
+ PRODUCTVERSION SKS_FILE_VERSION
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+ FILESUBTYPE 0
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "080404B0"
+  BEGIN
+   VALUE "CompanyName", "明月别枝(moon)"
+   VALUE "FileDescription", "怪物猎人：世界／冰原 - 形态键系统"
+   VALUE "FileVersion", SKS_VERSION
+   VALUE "InternalName", "WorldShapeKeys"
+   VALUE "OriginalFilename", "WorldShapeKeys.dll"
+   VALUE "ProductName", "World ShapeKeySystem"
+   VALUE "ProductVersion", SKS_VERSION
+   VALUE "LegalCopyright", "Copyright (c) 2026 明月别枝(moon)"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0804, 1200
+ END
+END

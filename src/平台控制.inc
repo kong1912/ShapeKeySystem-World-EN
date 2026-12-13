@@ -1,0 +1,113 @@
+// The window class is shared by the Hub child and the F8 fallback. Never
+// install the shortcut on the Hub thread or run both interfaces at once.
+LRESULT CALLBACK canvasProcedure(HWND w,UINT msg,WPARAM wp,LPARAM lp) noexcept {
+    try{return proc(w,msg,wp,lp);}
+    catch(...){return DefWindowProcW(w,msg,wp,lp);}
+}
+bool setupPanel(skin::Portrait& art){
+    MONITORINFO monitor{sizeof(monitor)};
+    GetMonitorInfoW(MonitorFromWindow(game,MONITOR_DEFAULTTONEAREST),&monitor);
+    auto work=monitor.rcWork;
+    int winDpi=GetDpiForWindow(game);
+    popupDpi=std::min({MulDiv(winDpi?winDpi:96,4,3),std::max(60,int((work.bottom-work.top-24)*96/advancedHeight)),
+                  std::max(60,int((work.right-work.left-24)*96/panelWidth))});
+    popupDpi=mirror::layout::initialDpi(popupDpi,mirror::layout::client(game),monitor.rcMonitor,panelWidth,advancedHeight);
+    INITCOMMONCONTROLSEX init{sizeof(init),ICC_BAR_CLASSES|ICC_WIN95_CLASSES};
+    if(!InitCommonControlsEx(&init))return false;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(&canvasProcedure),&module))return false;
+    skin::appearance.load(data->file.parent_path());
+    for(int i=0;i<2;++i){
+        const auto& c=skin::colors(i!=0);
+        surfaces[i]={CreateSolidBrush(c.header),CreateSolidBrush(c.bg),CreateSolidBrush(c.card),CreateSolidBrush(c.field)};
+    }
+    art.load(module);portrait=&art;
+    WNDCLASSW cls{};cls.lpfnWndProc=canvasProcedure;cls.lpszClassName=platform::panelClass;
+    cls.hInstance=module;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=nullptr;
+    if(!RegisterClassW(&cls))return false;
+    cls.lpfnWndProc=pageProcedure;cls.lpszClassName=platform::rootClass;
+    if(!RegisterClassW(&cls)){
+        registration.final=true;registration.status=platform::classFailed;
+        data->uiMode=platform::classFailed;
+    }
+    return true;
+}
+void cleanupPanel(){
+    UnregisterClassW(platform::rootClass,module);UnregisterClassW(platform::panelClass,module);
+    dropFonts(fonts());useFonts({});
+    for(auto& s:surfaces){
+        for(auto b:{s.header,s.back,s.card,s.field})if(b)DeleteObject(b);
+        s={};
+    }
+    portrait=nullptr;
+}
+struct PanelWorker {
+    HWND popup{};
+    bool shortcut{};
+    void key(bool enable){
+        if(enable&&!shortcut)shortcut=RegisterHotKey(nullptr,1,MOD_NOREPEAT,VK_F8)!=FALSE;
+        if(!enable&&shortcut){UnregisterHotKey(nullptr,1);shortcut=false;}
+    }
+    void tick(uint64_t now){
+        skin::appearance.process();saves.process();
+        if(popup&&!IsWindow(popup))popup=nullptr;
+        if(registration.needsPoll(now)&&(!popup||!IsWindowVisible(popup))){
+            auto api=WphFindApiV1();
+            if(api){
+                key(false);
+                if(popup){DestroyWindow(popup);popup=nullptr;}
+            }
+            registration.poll(now,api,createHubPage,data);
+            data->uiMode=registration.status;
+        }
+        key(registration.allowShortcut()&&inGame());
+    }
+    void open(){
+        if(!registration.allowShortcut()||!inGame())return;
+        try{
+            if(!popup){
+                if(!openCanvas(nullptr)){if(wnd)DestroyWindow(wnd);return;}
+                popup=wnd;
+            }
+            toggle();
+        }catch(...){if(!popup&&wnd)DestroyWindow(wnd);}
+    }
+    void close(){
+        key(false);
+        if(popup){DestroyWindow(popup);popup=nullptr;}
+        registration.stop();
+        while(registration.handle){
+            registration.poll(GetTickCount64(),WphFindApiV1(),createHubPage,data);
+            if(registration.handle)Sleep(100);
+        }
+        skin::appearance.process();saves.process();
+    }
+};
+void panelLoop(){
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    while(!game){
+        HWND found=FindWindowW(nullptr,L"MONSTER HUNTER: WORLD(421810)");
+        DWORD pid=0;GetWindowThreadProcessId(found,&pid);
+        if(found&&pid==GetCurrentProcessId())game=found;else Sleep(350);
+    }
+    ULONG_PTR token{};Gdiplus::GdiplusStartupInput gi;
+    if(Gdiplus::GdiplusStartup(&token,&gi,nullptr)!=Gdiplus::Ok)return;
+    struct ImagingSession{ULONG_PTR token;~ImagingSession(){Gdiplus::GdiplusShutdown(token);}} imaging{token};
+    skin::Portrait art;
+    if(!setupPanel(art))return;
+    auto timer=SetTimer(nullptr,0,125,nullptr);
+    if(!timer){cleanupPanel();return;}
+    PanelWorker worker;worker.tick(GetTickCount64());
+    MSG msg{};
+    while(GetMessageW(&msg,nullptr,0,0)>0){
+        if(!msg.hwnd&&msg.message==WM_TIMER&&msg.wParam==timer){worker.tick(GetTickCount64());continue;}
+        if(!msg.hwnd&&msg.message==WM_HOTKEY&&msg.wParam==1){worker.open();continue;}
+        if(worker.popup&&IsWindowVisible(worker.popup)){
+            if(msg.message==WM_KEYDOWN&&msg.wParam==VK_ESCAPE){hide();continue;}
+            if(IsDialogMessageW(worker.popup,&msg))continue;
+        }
+        TranslateMessage(&msg);DispatchMessageW(&msg);
+    }
+    KillTimer(nullptr,timer);
+    worker.close();cleanupPanel();
+}

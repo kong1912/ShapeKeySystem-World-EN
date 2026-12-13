@@ -1,0 +1,117 @@
+#pragma once
+#include "世界装备接口.hpp"
+#include "绘制寿命.hpp"
+#include <atomic>
+#include <memory>
+#include <vector>
+#include <algorithm>
+namespace sks::instance {
+// Per allocation, reset on any route rebuild. No game objects are retained.
+struct Bindings {
+    std::shared_ptr<DrawUse> use;
+    std::atomic<uint64_t> count{},restored{},lastDraw{},submitted{},drawSerial{};
+};
+enum class SetupStage : uint8_t { Idle,CheckStart,CheckBody,CheckEnd,CreateBegin,CreateEnd,CheckLength,EnableEnd,EnableBegin,Ready };
+struct SetupResult {
+    SetupStage stage=SetupStage::Idle;
+    int detail=0;
+    uint64_t checkUs{},createUs{},enableUs{};
+    bool ok()const{return stage==SetupStage::Ready;}
+    const char* name()const{
+        constexpr const char* labels[]={"idle","check-start","check-body","check-end","create-begin","create-end","check-length","enable-end","enable-begin","ready"};
+        return labels[static_cast<unsigned>(stage)];
+    }
+    const wchar_t* label()const{
+        constexpr const wchar_t* labels[]={L"等待设备",L"入口兼容检查",L"绘制段兼容检查",L"出口兼容检查",L"创建入口",L"创建出口",L"指令长度检查",L"启用出口",L"启用入口",L"已就绪"};
+        return labels[static_cast<unsigned>(stage)];
+    }
+};
+// Immutable draw identity. The native command list and its binding never leave a draw.
+struct Route {
+    Equipped id{};
+    unsigned slot{},ordinal{},first{},count{},stride{},bytes{},stream{},rowCount{},indexBytes{};
+    int base{};
+    uintptr_t rows{};
+    UINT64 indexAddress{},output{};
+    ID3D12CommandQueue* queue{}; // identity only, never dereferenced
+    std::shared_ptr<Bindings> bindings;
+    FacePose::Identity face{};
+    LocalSeat seat{};
+    bool operator==(const Route& b) const{
+        return slot==b.slot&&ordinal==b.ordinal&&first==b.first&&count==b.count&&base==b.base&&
+            stride==b.stride&&bytes==b.bytes&&stream==b.stream&&rowCount==b.rowCount&&
+            indexBytes==b.indexBytes&&rows==b.rows&&indexAddress==b.indexAddress&&
+            seat==b.seat&&face.sameRig(b.face)&&bindings==b.bindings&&queue==b.queue&&output==b.output&&sameResource(id,b.id);
+    }
+};
+using Routes=std::vector<Route>;
+struct Draw {
+    uintptr_t owner{},model{},rows{};
+    unsigned rowCount{},first{},count{};
+    int base{};
+    D3D12_INDEX_BUFFER_VIEW indices{};
+    D3D12_VERTEX_BUFFER_VIEW stream{};
+};
+inline bool match(const Route& r,const Draw& d){
+    return r.id.part==d.owner&&r.id.model==d.model&&r.rows==d.rows&&r.rowCount==d.rowCount&&
+        r.indexAddress==d.indices.BufferLocation&&d.indices.Format==DXGI_FORMAT_R16_UINT&&
+        d.indices.SizeInBytes==r.indexBytes&&r.first==d.first&&r.count==d.count&&r.base==d.base;
+}
+inline bool viewFor(const Route& r,const D3D12_VERTEX_BUFFER_VIEW& v,D3D12_VERTEX_BUFFER_VIEW& next){
+    if(!r.output||!r.stride||r.output==r.id.va||r.stream>=r.id.size||r.bytes>r.id.size-r.stream||
+       v.BufferLocation!=r.id.va+r.stream||v.StrideInBytes!=r.stride||v.SizeInBytes<r.bytes||
+       v.SizeInBytes>r.id.size-r.stream)return false;
+    next=v;next.BufferLocation=r.output+r.stream;
+    next.SizeInBytes=r.bytes;
+    return true;
+}
+inline const Route* unique(const Routes& plan,const Draw& d){
+    const Route* found=nullptr;
+    for(auto& r:plan)if(match(r,d)){
+        if(found)return nullptr;
+        found=&r;
+    }
+    return found;
+}
+inline bool indexBinding(uintptr_t model,UINT64& address,unsigned& size){
+    auto x=field<uintptr_t>(model,0x108);
+    auto b=x?field<uintptr_t>(x,0x60):0;
+    if(!b)return false;
+    address=field<UINT64>(b,0x40);size=field<unsigned>(b,0x10);
+    return address&&size;
+}
+inline bool geometryMatches(const Route& r){
+    auto row=r.rows+size_t(r.ordinal)*80;
+    return field<unsigned>(row,0x1c)==r.first&&field<unsigned>(row,0x20)==r.count&&
+        field<int>(row,0x24)==r.base&&field<uint8_t>(row,14)==r.stride&&field<unsigned>(row,20)==r.stream;
+}
+inline bool identify(Route& r,const Equipped& id,unsigned slot,const Mesh& mesh,UINT64 target){
+    __try{
+        if(!id.part||!id.va||!id.resource||!id.model||!mesh.indices||mesh.indices%3||mesh.base<0)return false;
+        r.id=id;r.slot=slot;r.ordinal=mesh.ordinal;r.first=mesh.first;r.count=mesh.indices;
+        r.base=mesh.base;r.stride=mesh.stride;r.output=target;
+        const uint64_t prefix=(uint64_t(mesh.sub)+mesh.base)*mesh.stride;
+        if(mesh.vertexOffset<prefix||mesh.vertexOffset>id.size||mesh.neutral.size()>id.size-mesh.vertexOffset)return false;
+        r.stream=unsigned(mesh.vertexOffset-prefix);r.bytes=unsigned(prefix+mesh.neutral.size());
+        r.rowCount=field<unsigned>(id.model,0xd0);r.rows=field<uintptr_t>(id.model,0xc8);
+        if(r.rowCount>65535||r.ordinal>=r.rowCount||!r.rows||!geometryMatches(r)||
+           !indexBinding(id.model,r.indexAddress,r.indexBytes)||uint64_t(r.first)+r.count>r.indexBytes/2)return false;
+        for(unsigned i=0;i<r.rowCount;i++)if(i!=r.ordinal){
+            auto row=r.rows+size_t(i)*80;
+            if(field<unsigned>(row,0x1c)==r.first&&field<unsigned>(row,0x20)==r.count&&field<int>(row,0x24)==r.base)return false;
+        }
+        return true;
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+#ifdef SKS_FAULT_TEST
+inline SetupResult prepare(){return {SetupStage::Ready};}
+inline void publish(const Routes&){}
+inline void suspend(){}
+inline std::string report(){return {};}
+#else
+SetupResult prepare();
+void publish(const Routes&);
+void suspend();
+std::string report();
+#endif
+}

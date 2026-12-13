@@ -1,0 +1,127 @@
+        auto begin=Clock::now();auto tick=GetTickCount64();
+        check(deferred!=nullptr,"missing pose batch");
+        auto& ops=*deferred;
+        if(!remote)localFrame={input,profile,revision,{}};
+        for(unsigned i=0;i<parts.size();++i){
+            auto& slot=parts[i];auto& p=slot.active;
+            if(!slot.ready||p.rows.empty())continue;
+            auto before=ops.size();
+            try{
+                if(!stillEquipped(i,p.id)){slot.changed();continue;}
+                for(auto& row:p.rows){
+                    auto& m=*row.mesh;RowId id{p.id.path,m.ordinal};
+                    auto it=profile->rows.find(id);
+                    auto edit=it==profile->rows.end()?nullptr:&it->second;
+                    auto driven=resolvePose(input,edit,config,tongueWeight(input,edit,id),&m);
+                    bool off=input.mode=="off";
+                    if(row.evaluated&&off==row.off&&(off||(m.relative?
+                        row.previous==driven.weights&&row.enabled==driven.enabled:row.time==driven.time)))continue;
+                    if(off)row.scratch=m.neutral;
+                    else evaluateInto(row.scratch,m,driven.weights,driven.time,&driven.enabled);
+                    row.previous=std::move(driven.weights);row.enabled=std::move(driven.enabled);
+                    row.time=driven.time;row.evaluated=true;row.off=off;
+                    if(row.scratch==row.last)continue;
+                    ops.push_back({&actor,i,&row,row.stage(p.vb.Get(),row.scratch),slot.epoch,revision});
+                }
+            }catch(const std::exception& ex){
+                ops.resize(before);slot.failed(tick,ex.what(),i);
+            }
+        }
+        auto staged=Clock::now();
+        cpuUs+=std::chrono::duration_cast<std::chrono::microseconds>(staged-begin).count();
+    }
+    void publish(){
+        std::array<SlotView,5> worn{};
+        unsigned errors=0,pendingSetup=0;
+        for(unsigned i=0;i<parts.size();++i){
+            auto& slot=parts[i];auto& p=slot.active;
+            if(slot.retry.failures)++errors;
+            if(slot.waiting)++pendingSetup;
+            worn[i]={p.id.path,p.model,slot.ready&&bool(p.vb)&&!gpu.broken,slot.epoch,(slot.ready||slot.absent)&&!gpu.broken};
+        }
+        if(worn!=panel.outfit->slots||panel.outfit->savePreview!=subject.preview()){
+            auto next=std::make_shared<Outfit>(worn);next->savePreview=subject.preview();
+            std::lock_guard guard(panel.lock);
+            panel.outfit=std::move(next);panel.resolve();
+        }
+        status(gpu.broken?L"渲染重连":errors?L"部位重试":pendingSetup?L"绘制重试":L"");
+    }
+    void changeActor(const ActorRef& next){
+        if(subject==next)return;
+        instance::suspend();
+        if(subject.samePreview(next)){
+            // An unchanged actor can outlive one of the title UI registrations.
+            // All resource/model and pose checks remain active after rebinding.
+            for(auto& s:parts){
+                if(s.active.id.owner==subject){
+                    s.active.id.owner=next;
+                    for(auto& route:s.active.routes)route.id.owner=next;
+                }
+                if(s.attempt.owner==subject)s.attempt.owner=next;
+            }
+            face.source=subject=next;return;
+        }
+        mirror::invalidate();reader.release();routes.clear();
+        for(auto& v:visitors)v.reset();npcWatch.clear();
+        isolate={};sharedUntil={};lastSelfRow=lastSelfToken=0;frameSeat={};expected={};localFrame={};faceWindow.clear();
+        for(auto& s:parts){
+            remember(s.active);auto n=s.epoch+1;s={};s.epoch=n;
+        }
+        subject=next;face={};face.source=subject;faceValid=false;
+        lastMotion=UINT_MAX;lastMode.clear();nextSampleReport=0;
+        {
+            std::lock_guard guard(panel.lock);
+            panel.live={};panel.previewStart=0;
+        }
+        log(next.preview()?"scene save-preview":next.actor?"scene local":"scene idle");
+    }
+    int reportedUi=-1;
+    void step(){
+        const int mode=panel.uiMode.load();
+        if(mode&&mode!=reportedUi){
+            log(mode==101?"UI World Plugin Hub ABI 1 registered world.shapekeys":
+                mode==102?"UI standalone F8 (Hub not available)":
+                mode==103?"UI Hub page creation failed; retiring native entry":
+                mode==104?"UI retired Hub entry; standalone F8 restored":
+                mode==105?"UI Hub viewport class unavailable; standalone F8":
+                "UI Hub result="+std::to_string(mode)+" (1/5 retry, 2/3/6 fallback, 200+ unregister retry)");
+            reportedUi=mode;
+        }
+        uint64_t now=GetTickCount64();
+        if(!device(now)){
+            for(auto& s:parts)s.ready=false;
+            mirror::invalidate();publish();status(L"渲染重连");diagnostics({},now,L"渲染重连");Sleep(80);return;
+        }
+        prepareRenderer(now,false);
+        if(now>=lastCheck){
+            settingsUpdate();lastCheck=now+250;
+            std::lock_guard guard(panel.lock);
+            if(lastReload!=panel.reloadRequest){
+                lastReload=panel.reloadRequest;
+                npcWatch.review();
+                for(auto& s:parts){s.next=0;s.retry.clear();}
+                for(auto& v:visitors)if(v)for(auto& s:v->parts){s.next=0;s.retry.clear();}
+            }
+        }
+        const bool scan=now>=nextSearch;
+        if(scan)nextSearch=now+100;
+        changeActor(primaryActor(subject,scan));
+        if(!subject.actor){publish();status(L"等待猎人");diagnostics({},now,L"等待猎人");Sleep(30);return;}
+        updateActors(now);
+    }
+#include "同场角色.inc"
+    void run(){
+        while(!FindWindowW(nullptr,L"MONSTER HUNTER: WORLD(421810)"))Sleep(400);
+        for(;;){
+            auto now=Clock::now();
+            try{step();}
+            catch(const std::exception& ex){
+                instance::suspend();mirror::invalidate();log(std::string("recovering: ")+ex.what());status(L"驱动重试");
+                for(auto& s:parts){s.ready=false;s.next=0;}
+                Sleep(500);
+            }
+            auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-now).count();
+            Sleep(DWORD(std::max<int64_t>(1,15-elapsed)));
+        }
+    }
+};
