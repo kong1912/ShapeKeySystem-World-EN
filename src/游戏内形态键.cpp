@@ -86,7 +86,7 @@ void log(const std::string& s){
             if(!remote&&input.face!=faceValid){log(input.face?"native face signals active":"native face signals unavailable");faceValid=input.face;}
             auto normalize=[&](int begin,int end){
                 for(int i=begin;i<end;++i)if(raw.valid[i])
-                    input.signals[i]=faceWeight(raw.value[i],signalSpecs[i].zero,signalSpecs[i].full);
+                    input.signals[i]=defaultSignalWeight(i,raw.value[i]);
                 for(const auto& b:config.signals)if(int(b.channel)>=begin&&int(b.channel)<end&&raw.valid[b.channel]){
                     float weight=faceWeight(raw.value[b.channel],b.zero,b.full);
                     input.signals[b.channel]=weight;if(!config.manual.contains(b.name))w[b.name]=weight;

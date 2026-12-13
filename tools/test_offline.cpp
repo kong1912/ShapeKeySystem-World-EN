@@ -146,6 +146,69 @@ void timeTest() {
     std::cout << "PASS absolute time 13 / explicit 0, track interpolation and validation\n";
 }
 
+void upwardGazeTest() {
+    namespace c = catalog;
+    auto equal = [](float x, float y) { return std::abs(x-y) < 0.000002f; };
+    for (int channel = 0; channel < SignalCount; ++channel) {
+        const auto& spec = signalSpecs[channel];
+        const bool up = channel==GazeUp || channel==EyePitchPosL || channel==EyePitchPosR;
+        float last = 0.f;
+        for (int i = -6000; i <= 6000; ++i) {
+            const float angle = i * .01f;
+            const float value = defaultSignalWeight(channel,angle);
+            if (!up || i<=356)
+                check(equal(value,faceWeight(angle,spec.zero,spec.full)), "unrelated signal or small glance");
+            else
+                check(value>last && value<.42f, "upward gaze lost range");
+            last = value;
+        }
+        if (up) check(equal(defaultSignalWeight(channel,13.f),.37254902f) &&
+                      equal(defaultSignalWeight(channel,22.7f),.3937247f), "upward gaze response");
+    }
+
+    // Distinguish a shared direction from averaging eye weights and driving each eye.
+    InputPose input; input.mode="auto"; input.face=true; input.available.set();
+    InputPose original=input;
+    for (int channel : {GazeUp,EyePitchPosL,EyePitchPosR}) {
+        const float angle = channel==GazeUp ? 13.f : (channel==EyePitchPosL ? 20.f : 6.f);
+        input.signals[channel]=defaultSignalWeight(channel,angle);
+        original.signals[channel]=faceWeight(angle,1.2f,13.f);
+    }
+    const float left=input.signals[EyePitchPosL], right=input.signals[EyePitchPosR];
+    int profiles=0, shared=0, averaged=0, single=0;
+    for (const auto& t : c::templates) {
+        std::vector<std::string_view> names;
+        for (int k=t.first; k<t.first+t.count; ++k) names.push_back(c::rules[k].name);
+        RowSettings row;
+        applyCharacter(row,c::matchNames(names),c::templateIndex(t.id),Control{});
+        const auto automatic=resolvePose(input,&row,Control{});
+        bool changed=false;
+        for (int k=t.first; k<t.first+t.count; ++k) {
+            const auto source=c::source(k);
+            const auto v=signalValue(source,input,0.f);
+            if (v==signalValue(source,original,0.f)) continue;
+            const auto key=c::rules[k].name;
+            check(v && std::string_view(c::rules[k].group)=="gaze" &&
+                  automatic.weights.at(key)==*v, "unexpected change outside gaze");
+            if (equal(*v,input.signals[GazeUp])) ++shared;
+            else if (equal(*v,(left+right)/2)) ++averaged;
+            else if (equal(*v,left) || equal(*v,right)) ++single;
+            else throw std::runtime_error("invalid upward gaze mix");
+            if (std::string_view(t.id)=="kaguya") {
+                const bool isLeft=std::string_view(key)=="Iris_up_L";
+                check(equal(*v,isLeft ? left : right), "left and right gaze swapped");
+            }
+            row.manual[key]=1.f;
+            check(resolvePose(input,&row,Control{}).weights.at(key)==1.f, "manual gaze clipped");
+            row.manual.erase(key);
+            changed=true;
+        }
+        profiles+=changed;
+    }
+    check(profiles==16 && shared==1 && averaged==12 && single==8, "upward gaze mappings");
+    std::cout << "PASS automatic upward gaze, 16 profiles, 21 mappings and manual range\n";
+}
+
 void profileTest(const fs::path& out) {
     namespace c = catalog;
     check(std::size(c::templates)==17, "unexpected profile count");
@@ -188,7 +251,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        shortcutTest(); modelTest(); timeTest(); profileTest(argv[1]);
+        shortcutTest(); modelTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;
     } catch (const std::exception& e) {
