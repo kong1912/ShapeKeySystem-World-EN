@@ -3,7 +3,9 @@
 #include "版本.hpp"
 #include "面板方案.hpp"
 #include "平台接入.hpp"
+#include "NPC身份.hpp"
 #include <iostream>
+#include <map>
 
 namespace {
 using namespace sks;
@@ -64,6 +66,47 @@ Bytes triangle(bool relative = true, std::string target = "左眼", float frame 
     add(file, 1u); add(file, uint64_t(b.size())); add(file, crc32(b));
     file.insert(file.end(), b.begin(), b.end());
     return file;
+}
+
+void cinematicTest() {
+    constexpr char path[] = R"(npc\npc002\mod\npc002_130\npc002_130)";
+    check(npc::sceneNumber(path)==2 && npc::sceneNumber(R"(npc\npc026\mod\npc026)")==26,
+          "cinematic body number");
+    for (auto p : {R"(npc\npcbs\npcbs002\npcbs002)", R"(npc\npc002\mod\npc022)",
+                   R"(npc\npc002\mod\npc002_130\npc002_130_hair)", R"(npc\npc002\mod\npc002_130\npc002_01)"})
+        check(!npc::sceneNumber(p), "invalid cinematic body");
+
+    // Unmapped reads fail, including attempts to use ordinary NPC data on a scene actor.
+    struct Scene {
+        uintptr_t base{0x10000000};
+        std::map<uintptr_t,uintptr_t> fields;
+        uintptr_t ptr(uintptr_t at) const { return fields.at(at); }
+        unsigned word(uintptr_t at) const { return unsigned(ptr(at)); }
+        bool is(uintptr_t at,uintptr_t tag) const { return ptr(at)==base+tag; }
+    } s;
+    constexpr uintptr_t owner=0x10000, other=0x30000, face=0x50000;
+    npc::Identity id{};
+    id.units=1; id.data=2; id.bodyRig=3; id.faceModel=4; id.bodyCount=171;
+    id.actorTag=npc::sceneActor; id.faceTag=npc::sceneFace; id.face=face; id.number=2;
+    std::array<char,64> body{};
+    std::memcpy(body.data()+12,path,sizeof path);
+    std::memcpy(id.bodyName.data(),path,sizeof path);
+    id.body=reinterpret_cast<uintptr_t>(body.data());
+    auto& m=s.fields;
+    m[s.base+npc::managerOffset]=id.units;
+    m[owner]=s.base+id.actorTag; m[owner+12]=2; m[owner+0x2a0]=id.body;
+    m[owner+0x4a8]=id.data; m[owner+0x4a0]=m[id.body+0xb0]=id.bodyCount;
+    m[id.body+0xa8]=id.bodyRig;
+    m[face]=s.base+id.faceTag; m[face+12]=2; m[face+0x2a0]=id.faceModel;
+    m[face+0xb70]=owner; m[face+0x998]=other;
+    check(npc::current(s,owner,id), "cinematic face owner");
+    m[face+0x998]=owner; m[face+0xb70]=other;
+    check(!npc::current(s,owner,id), "ordinary owner must not substitute");
+    m[face+0xb70]=owner; ++m[owner+0x4a8];
+    check(!npc::current(s,owner,id), "retired actor pose");
+    m[owner+0x4a8]=id.data; body[12+9]='3';
+    check(!npc::current(s,owner,id), "reused body resource");
+    std::cout << "PASS cinematic NPC identity, owner and lifetime\n";
 }
 
 void shortcutTest() {
@@ -251,7 +294,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        shortcutTest(); modelTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
+        shortcutTest(); cinematicTest(); modelTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;
     } catch (const std::exception& e) {

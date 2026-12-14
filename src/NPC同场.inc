@@ -45,7 +45,7 @@
             v->subject=v->face.source=found.owner;v->isolate.fill(true);v->encounter=++nextEncounter;
             const auto& id=found.owner.character;
             log("npc enter id="+std::to_string(id.number)+" generation="+std::to_string(v->encounter)+
-                " face="+(id.face?(id.face==found.owner.actor?"integrated":id.faceTag==npc::storyFace?"story":"native"):"none"));
+                " face="+(id.face?(id.face==found.owner.actor?"integrated":id.cinematic()?"cinematic":id.faceTag==npc::storyFace?"story":"native"):"none"));
             visitors[first]=std::move(v);used[first]=true;
         }
         return unsigned(std::count(used.begin()+hunterLanes,used.end(),true));
@@ -89,5 +89,6 @@
             " joints="+std::to_string(f.npcRig.count)+" compatible="+std::to_string(v.npcPoseReady)+
             " keys="+std::to_string(keys)+" bindings="+std::to_string(bindings)+" signals="+std::to_string(f.accepted.valid.count())+
             " changed="+std::to_string(f.changes)+" restored="+std::to_string(draws)+" uploaded="+std::to_string(uploaded)+
-            " drawn="+std::to_string(bound)+" age_ms="+std::to_string(v.lastDrawAt?now-v.lastDrawAt:0)+" state="+state);
+            " drawn="+std::to_string(bound)+" age_ms="+std::to_string(v.lastDrawAt?now-v.lastDrawAt:0)+" state="+state+
+            (v.subject.character.cinematic()?" actor=cinematic":" actor=regular"));
     }

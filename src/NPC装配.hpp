@@ -12,7 +12,7 @@ struct Found {
     bool waiting{},missing{};
 };
 struct RawScene {
-    struct Child {uintptr_t parent{},unit{},tag{};};
+    struct Child {uintptr_t parent{},unit{},tag{};unsigned line{};};
     struct Body {uintptr_t unit{},tag{};};
     std::array<Body,256> actors;
     std::array<Child,384> faces;
@@ -32,15 +32,15 @@ struct RawScene {
                 for(unsigned i=0;unit;i++,unit=s.ptr(unit+0x30)){
                     if(i>=4096||!remaining--||unit<65536||unit>=0x7ffffffeffffull)return false;
                     const auto tag=s.ptr(unit)-s.base;
-                    if(actorTag(tag)){
+                    if(actorTag(tag)&&(tag!=sceneActor||(line==actorLine&&lines>childLine))){
                         if(bodies==actors.size())return false;
                         actors[bodies++]={unit,tag};
-                    }else if(faceTag(tag)){
+                    }else if(faceTag(tag)&&(tag!=sceneFace||line==childLine)){
                         if(faceCount==faces.size())return false;
-                        faces[faceCount++]={s.ptr(unit+0x998),unit,tag};
-                    }else if(line==16&&tag==armor){
+                        faces[faceCount++]={s.ptr(unit+faceOwnerOffset(tag)),unit,tag,line};
+                    }else if((line==ordinaryPartLine||line==childLine)&&tag==armor){
                         if(partCount==parts.size())return false;
-                        parts[partCount++]={s.ptr(unit+0x548),unit,tag};
+                        parts[partCount++]={s.ptr(unit+0x548),unit,tag,line};
                     }
                 }
             }
@@ -79,20 +79,32 @@ struct RawScene {
         __try{
             a.kind=ActorKind::Npc;a.actor=row.unit;
             auto& id=a.character;
-            id.units=units;id.actorTag=row.tag;
-            id.number=s.word(row.unit+0x12608)&65535;
-            id.data=s.ptr(row.unit+0x13c88);id.body=s.ptr(row.unit+0x2a0);
-            if(!dataName(id.data,id.number))return false;
+            id={};id.units=units;id.actorTag=row.tag;id.body=s.ptr(row.unit+0x2a0);
+            if(!id.body)return false;
+            if(id.cinematic()){
+                const auto path=reinterpret_cast<const char*>(id.body+12);
+                auto n=strnlen_s(path,id.bodyName.size());
+                if(n==id.bodyName.size())return false;
+                memcpy(id.bodyName.data(),path,n+1);
+                id.number=sceneNumber({id.bodyName.data(),n});
+                if(!id.number)return false;
+                id.data=s.ptr(row.unit+0x4a8);
+                id.bodyRig=s.ptr(id.body+0xa8);id.bodyCount=s.word(row.unit+0x4a0);
+            }else{
+                id.number=s.word(row.unit+0x12608)&65535;
+                id.data=s.ptr(row.unit+0x13c88);
+                if(!dataName(id.data,id.number))return false;
+            }
             for(unsigned j=0;j<faceCount;j++){
                 auto& f=faces[j];
-                if(f.parent!=row.unit||!(s.word(f.unit+12)&14))continue;
+                if(f.parent!=row.unit||(f.tag==sceneFace)!=id.cinematic()||!(s.word(f.unit+12)&14))continue;
                 if(id.face)return false; // two active originals during a transition
                 id.face=f.unit;id.faceTag=f.tag;id.faceModel=s.ptr(f.unit+0x2a0);
             }
-            if(!id.face&&otomoBody(s,row.unit,id.body)){
+            if(!id.cinematic()&&!id.face&&otomoBody(s,row.unit,id.body)){
                 id.face=row.unit;id.faceTag=row.tag;id.faceModel=id.body;
             }
-            return s.current(a)&&dataName(id.data,id.number);
+            return s.current(a)&&(id.cinematic()||dataName(id.data,id.number));
         }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }
     static bool readPart(const Scenes<>& s,const Child& c,Attachment& out)noexcept{
@@ -134,7 +146,7 @@ struct Watch {
             // Ignore natural NPC hair and props in the same unit line.
             for(unsigned j=0;j<raw->partCount;j++){
                 const auto& c=raw->parts[j];
-                if(c.parent!=body.unit)continue;
+                if(c.parent!=body.unit||c.line!=(body.tag==sceneActor?childLine:ordinaryPartLine))continue;
                 Attachment att{};
                 if(!RawScene::readPart(s,c,att))continue;
                 View actual=att.render.data();

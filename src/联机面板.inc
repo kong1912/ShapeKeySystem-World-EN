@@ -53,7 +53,7 @@ void drawNetwork(HDC dc){
     if(row!=a.people.end()){
         const auto& r=*row;
         auto tag=std::wstring(r.local?L"本机":L"队友");
-        if(r.npc)tag=L"NPC "+n(r.npc+1000).substr(1);
+        if(r.npc)tag=(r.cinematic?L"演出 ":L"NPC ")+n(r.npc+1000).substr(1);
         else if(r.slot)tag+=std::wstring(r.slot<10?L"  0":L"  ")+n(r.slot);
         word(19,579,78,tag,buttonFont,r.local?tone.brass:tone.jade);
         auto outfitName=r.suit.empty()?std::wstring(L"等待装备"):wide(r.suit);

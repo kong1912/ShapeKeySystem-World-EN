@@ -17,7 +17,7 @@
         const auto age=[&](uint64_t t){return t&&t<=tick?tick-t:0;};
         const auto& f=d.face;
         if(d.subject.nonPlayer()){
-            row.npc=d.subject.character.number;row.joints=f.npcRig.count;
+            row.npc=d.subject.character.number;row.joints=f.npcRig.count;row.cinematic=d.subject.character.cinematic();
             row.compatible=d.subject.character.face&&f.rig.face&&f.npcRig.compatible;
             row.feline=f.npcRig.feline;row.closedRest=f.npcScale.squintReference;row.integrated=d.subject.actor==d.subject.character.face;
         }

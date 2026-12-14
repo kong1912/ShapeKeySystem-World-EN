@@ -13,7 +13,7 @@ struct HunterStatus {
     uint64_t ageDraw{},ageChange{},ageSample{},wait{};
     std::string suit,scheme;
     std::wstring status,fault;
-    unsigned npc{},joints{};bool compatible{},feline{},integrated{},closedRest{};
+    unsigned npc{},joints{};bool compatible{},feline{},integrated{},closedRest{},cinematic{};
 };
 struct OnlineStatus {
     std::vector<HunterStatus> people;
