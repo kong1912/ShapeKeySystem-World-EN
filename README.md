@@ -2,11 +2,11 @@
 
 让外观 MOD 自带的形态键跟随猎人的表情。角色眨眼、说话、转动视线时，插件会把游戏里的面部动作映射到模型上。你也可以单独调一个键，打开表情镜，从正面看效果。
 
-**正式版 1.0.2**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.2/ShapeKeySystem-World-v1.0.2.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
+**正式版 1.0.3**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.3/ShapeKeySystem-World-v1.0.3.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
 
 适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader 和 DirectX 12。
 
-> **1.0.2 修复了部分过场中 NPC 换装后表情不动的问题。** 在《命运的遭遇》中，给船窗旁的接待员换上带形态键的浴场套后，她会跟随自己的原生表情眨眼、转动视线和说话。
+> **1.0.3 修复了换装后表情镜「自由」模式意外切回「经典」的问题。** 如果某件外观只有部分材质无法识别，镜窗会单独预览这些网格，其他部分继续按原来的材质绘制。
 
 > **需要配套的外观 MOD。** 模型的 `.mod3` 文件必须带有 MHWKEYS v1 形态键数据。安装包只提供游戏插件，不含截图中的外观、角色模型或模型制作工具。
 
@@ -22,7 +22,7 @@
 ### 1. 安装和打开
 
 1. 安装适用于当前游戏版本的 Stracker's Loader 及其前置，在游戏选项中开启 DX12。
-2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.0.2.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
+2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.0.3.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
 3. 按外观作者的说明安装带形态键的 MOD。在游戏里穿上对应外观，选档预览或进入据点后观察表情。使用内置方案时通常无需打开面板或保存设置。
 
 | 安装情况 | 打开面板 |
@@ -53,6 +53,10 @@ Hub 为可选项。接入后只由平台管理开关，形态键插件不会额�
 
 可以在本机分别显示同场猎人的表情。使用外观管理器（World Makeover）给 NPC 换上兼容外观后，插件会分别读取常规 NPC 和过场演员自己的原生脸。即使两者编号相同、猎人也穿着同款外观，表情仍各自独立。无法识别的骨架保持中性。你的手动预览只作用于本机角色，插件不会向其他玩家发送表情或配置。
 
+**自由模式下的「混合材质」是什么意思？**
+
+镜窗会分别处理每个可见网格。部分网格需要通用材质时显示「混合材质」，全部都需要时显示「通用材质」。这两种情况下仍可自由转动和缩放。部分动态效果只能近似显示，实际外观以游戏主画面为准。
+
 **如何升级和卸载？**
 
 退出游戏后更新 DLL 和随附文档。升级包不含 `profiles.txt`、`control.txt` 和 `ui.ini`，可保留自己的设置。卸载时移走 `nativePC/plugins/WorldShapeKeys.dll` 即可停用，配置目录可另行备份。详见[配置、镜窗与故障排查](发布/使用说明.md)。
@@ -64,6 +68,8 @@ Hub 为可选项。接入后只由平台管理开关，形态键插件不会额�
 - 外观和插件可分别更新。建议在自己的 MOD 说明里注明适用的套装、必需部位、推荐方案和插件[正式发布页](https://github.com/moon135246/ShapeKeySystem-World/releases/latest)，避免覆盖玩家已有的个人设置。
 
 ## 更新日志
+
+**1.0.3 · 2026-12-15**　修复更换外观后自由模式整体回退的问题，扩展原生材质和纹理支持，增加镜窗材质状态提示。
 
 **1.0.2 · 2026-12-14**　修复部分过场 NPC 换装后表情不动的问题。同场诊断可区分常规 NPC 和同编号的过场演员。
 
