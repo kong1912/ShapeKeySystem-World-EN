@@ -32,26 +32,35 @@ inline fs::path asset(const fs::path& root,std::string name,const wchar_t* suffi
     check(!rel.empty()&&!rel.has_root_path()&&*rel.begin()!=L"..","external path");
     return file;
 }
+namespace subscene {
+struct Digest {unsigned id;uint64_t offset;unsigned bytes;const char* hex;};
+// Skin4, Skin8, blended PS and alpha-tested PS. Register layouts come from
+// the program records, not the mesh label or the folder the mod lives in.
+struct Family {
+    struct Block { unsigned id,bytes; };
+    unsigned shader;
+    Block blocks[4];
+    unsigned count,flags,program[4];
+    enum : unsigned { Bridge=1, VertexGI=2, Substitute=4, Face=8, Probes=16, Updates=32, Wave=64, Environment=128 };
+    int comparison;
+    bool caster;
+    char vertexCB[13],pixelCB[13];
+    unsigned vertexMaps[12],pixelMaps[28];
+};
+#include "子场景指纹.inc"
+}
 struct Layers {
     std::string color,normal,rmt,emission,matcap,opacity;
     unsigned shader{};
     uint8_t blend{},order{},zTest{},zWrite{};
-    std::array<uint8_t,336> local{};
+    std::array<Bytes,4> local;
+    bool placeholder=false,hasCommon=false;
     std::array<uint8_t,32> common{};
-    unsigned block{};
+    const subscene::Family* family=nullptr;
     std::map<unsigned,std::string> bindings;
     bool translucent()const{return (blend&15)==1;}
     // The second MRL3 surfaceCoef byte packs face culling and draw order.
     bool cullBack()const{return (order>>4)!=0&&(order>>4)!=14;}
-    int shaderIndex()const{
-        switch(shader){
-        case 0xa553cd4c:return block==336?0:-1;  // PL
-        case 0xe7752012:return block==112?1:-1;  // FakeSphere
-        case 0x9eb076ec:return block==256?2:-1;  // VFX_TornadoOp
-        case 0x974599c3:return block==176?3:-1;  // SCR_Water
-        default:return -1;
-        }
-    }
 };
 inline std::map<unsigned,Layers> materials(const fs::path& native,const std::string& name){
     auto d=readModelFile(asset(native,name,L".mrl3"));
@@ -64,21 +73,33 @@ inline std::map<unsigned,Layers> materials(const fs::path& native,const std::str
         auto r=table+i*56;auto key=at<unsigned>(d,r+4);
         auto size=at<unsigned>(d,r+16);auto entries=at<uint16_t>(d,r+22);
         auto p=at<uint64_t>(d,r+48);
-        check(p<=d.size()&&size<=d.size()-p&&entries*8u<=size&&!(entries%2),"MRL3 constants");
-        auto& m=result[key];
+        // Quarantine a broken row without losing adjacent materials.
+        if(p>d.size()||size>d.size()-p||entries*8u>size||entries%2)continue;
+        auto [item,unique]=result.try_emplace(key);
+        auto& m=item->second;
+        if(!unique){m=Layers{};continue;}
         m.shader=at<unsigned>(d,r+8);m.blend=d[r+20];m.order=d[r+21];
         m.zTest=d[r+26];m.zWrite=d[r+27];
+        for(auto& f:subscene::families)if(f.shader==m.shader){m.family=&f;break;}
+        m.placeholder=std::find(std::begin(subscene::placeholders),std::end(subscene::placeholders),m.shader)!=std::end(subscene::placeholders);
+        bool malformed=false;
         for(unsigned j=0;j<entries/2;j++){
             auto q=p+j*16;
             auto mode=at<unsigned>(d,q)&15u,hash=at<unsigned>(d,q+4);
             if(!mode){
                 const auto off=at<unsigned>(d,q+8);
-                unsigned len=hash==0xb2732000?32:hash==0x120b8000?336:hash==0xcdf0e000?112:
-                             hash==0x0c0c8000?256:hash==0xd0a7b000?176:0;
-                if(len&&off>=entries*8u&&off<=size&&len<=size-off){
-                    if(len==32)memcpy(m.common.data(),d.data()+p+off,len);
-                    else{m.block=len;memcpy(m.local.data(),d.data()+p+off,len);}
+                const bool common=hash==0xb2732000;
+                unsigned index=0;
+                if(!common){
+                    if(!m.family)continue;
+                    while(index<m.family->count&&hash!=m.family->blocks[index].id)++index;
+                    if(index==m.family->count)continue;
                 }
+                const unsigned len=common?32:m.family->blocks[index].bytes;
+                if((off&3)||off<entries*8u||off>size||len>size-off||
+                   (common?m.hasCommon:!m.local[index].empty())){malformed=true;continue;}
+                if(common){memcpy(m.common.data(),d.data()+p+off,len);m.hasCommon=true;}
+                else m.local[index].assign(d.data()+p+off,d.data()+p+off+len);
                 continue;
             }
             if(mode!=2)continue;
@@ -96,6 +117,7 @@ inline std::map<unsigned,Layers> materials(const fs::path& native,const std::str
                 case 0x55b9a000:m.opacity=path;break;
             }
         }
+        if(malformed)m.family=nullptr;
     }
     return result;
 }

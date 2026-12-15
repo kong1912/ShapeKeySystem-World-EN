@@ -39,6 +39,9 @@ void subsceneFrame(const Uniforms& state,const Frame& frame){
     float rop[12]={0,.45f,0,0,.1f,1,0,0,0,0,1,0};
     const unsigned alphaTest=1;memcpy(rop,&alphaTest,4);
     set(kit.screen,screen);set(kit.model,modelData);set(kit.rop,rop);
+    ID3D11SamplerState* samplers[16]{};
+    for(auto& s:samplers)s=anisotropic.Get();
+    ctx->VSSetSamplers(0,16,samplers);ctx->PSSetSamplers(0,16,samplers);
     if(lit){
         const auto& sample=*frame.body.lighting;
         LightData cb{};cb.primary=UINT_MAX;
@@ -77,6 +80,7 @@ void subsceneFrame(const Uniforms& state,const Frame& frame){
         }
         kit.lamps=cb.count;
         set(kit.time,sample.timing);set(kit.global,sample.global);
+        kit.environment(ctx.Get(),cb.sh);
         set(kit.light,cb);set(kit.lights,drawLights);
         castShadows(shadows);
     }else{
@@ -98,42 +102,54 @@ void subsceneFrame(const Uniforms& state,const Frame& frame){
     const uint32_t meta[4]={0,3,UINT_MAX,0};
     memcpy(light,meta,sizeof meta);
     for(unsigned i=0;i<3;i++){light[2+i][3]=1.16f+i*.08f;light[2+i][1]=.28f;}
+    kit.environment(ctx.Get(),light+2);
     set(kit.light,light);set(kit.lights,parameters);
     }
     set(kit.view,cameraCB);
-    ID3D11SamplerState* samplers[16]{};
-    for(auto& s:samplers)s=anisotropic.Get();
-    ctx->VSSetSamplers(0,1,samplers);ctx->PSSetSamplers(0,16,samplers);
 }
 void subsceneDraw(Geometry& m){
     auto& layer=m.material;
     ctx->RSSetState(layer.cullBack?scene.back.Get():scene.both.Get());
     scene.bind(ctx.Get(),layer,m.slot,volumeDepth.Get(),background.Get());
-    ID3D11SamplerState* slots13[]={layer.family==1?scene.depthCompare.Get():anisotropic.Get(),
-                                  layer.family==0?scene.depthCompare.Get():anisotropic.Get(),layer.family==3?scene.depthCompare.Get():anisotropic.Get()};
-    ctx->PSSetSamplers(1,3,slots13);
+    ID3D11SamplerState* ps[16];
+    std::fill_n(ps,16,anisotropic.Get());
+    if(layer.layout&&layer.layout->comparison>=0)ps[layer.layout->comparison]=scene.depthCompare.Get();
+    ctx->PSSetSamplers(0,16,ps);
     drawGeometry(m);
 }
 void subscenePass(const Uniforms& state,const Frame& frame){
     subsceneFrame(state,frame);
     ctx->OMSetDepthStencilState(reverseZ.Get(),0);
-    for(auto& m:meshes)if(m.visible&&!m.material.blend)subsceneDraw(m);
-    // Refraction can only sample our local opaque background.
-    if(std::any_of(layers.begin(),layers.end(),[](auto* m){return m->visible&&m->material.family==3;})){
+    // Resolve our own background before a refracting pass. Never bind the
+    // writable HDR image itself, or reuse an earlier outfit/frame's contents.
+    auto snapshot=[&](){
         if(!refraction){
             refraction=target(2*width,2*height,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D11_BIND_SHADER_RESOURCE);
             dxcheck(device->CreateShaderResourceView(refraction.Get(),nullptr,&background),"refraction");
         }
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
         ComPtr<ID3D11Resource> src;hiView->GetResource(&src);ctx->CopyResource(refraction.Get(),src.Get());
+    };
+    bool opaqueLens=false;
+    for(auto& m:meshes)if(m.visible&&!m.material.blend){
+        if(m.material.refracts())opaqueLens=true;
+        else subsceneDraw(m);
     }
+    if(opaqueLens){
+        snapshot();
+        ctx->OMSetRenderTargets(1,hiView.GetAddressOf(),depthView.Get());
+        for(auto& m:meshes)if(m.visible&&!m.material.blend&&m.material.refracts())subsceneDraw(m);
+        ID3D11ShaderResourceView* empty[28]{};
+        ctx->PSSetShaderResources(0,28,empty);
+    }
+    if(std::any_of(layers.begin(),layers.end(),[](auto* m){return m->visible&&m->material.refracts();}))snapshot();
     ctx->OMSetRenderTargets(1,hiView.GetAddressOf(),depthRead.Get());
     ctx->OMSetBlendState(transparent.Get(),nullptr,0xffffffff);
     ctx->OMSetDepthStencilState(reverseRead.Get(),0);
     for(auto* m:layers)if(m->visible)subsceneDraw(*m);
     ctx->RSSetState(front.Get());ctx->IASetInputLayout(input.Get());
     ctx->PSSetSamplers(0,1,regular.GetAddressOf());ctx->PSSetSamplers(1,1,comparison.GetAddressOf());
-    ID3D11ShaderResourceView* empty[22]{};
-    ctx->PSSetShaderResources(0,22,empty);ctx->VSSetShaderResources(0,9,empty);
+    ID3D11ShaderResourceView* empty[28]{};
+    ctx->PSSetShaderResources(0,28,empty);ctx->VSSetShaderResources(0,12,empty);
     ctx->PSSetConstantBuffers(0,1,constants.GetAddressOf());ctx->VSSetConstantBuffers(0,1,constants.GetAddressOf());
 }

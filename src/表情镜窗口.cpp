@@ -110,7 +110,10 @@ struct Session {
         }
         auto zoomText=std::to_wstring(int(camera.zoom*100+.5f))+L"%";
         const bool ready=displayed&&renderer&&!failed;
-        const auto tag=!ready?L"—":!useShaders?L"经典渲染":!renderer->available()?L"经典回退":renderer->lit?L"场景光照":L"棚光";
+        const auto tag=!ready?L"—":!useShaders?L"经典渲染":!renderer->available()?L"经典回退":
+            renderer->scene.visibleApprox?(renderer->scene.visibleApprox==renderer->scene.submitted?L"通用材质":L"混合材质"):
+            renderer->scene.visiblePartial?L"材质近似":
+            renderer->lit?L"场景光照":L"棚光";
         type(dc,rect(250,484,69,27),tag,smallFont,ready&&useShaders&&!renderer->available()?tone.brass:tone.muted,DT_CENTER);
         type(dc,rect(159,484,59,27),zoomText,numbers,tone.ink,DT_CENTER);
         for(int i=0;i<buttonCount();i++){
@@ -152,7 +155,7 @@ struct Session {
         // Diagnostics only. Compare the actual viewer vertex buffer with the immutable post-fence snapshot.
         auto& r=*renderer;
         trace<<now<<" body change="<<r.change<<" motion="<<f.body.motion<<" time="<<f.body.time<<" view="<<camera.view
-             <<" subscene="<<r.activeScene<<" requested="<<useShaders<<" material="<<r.scene.submitted<<" transparent="<<r.scene.translucent
+             <<" adapted="<<r.scene.adapted<<" partial="<<r.scene.visiblePartial<<" subscene="<<r.activeScene<<" requested="<<useShaders<<" material="<<r.scene.submitted<<" transparent="<<r.scene.translucent
              <<" shadows="<<r.scene.casting<<" selected="<<r.scene.lamps<<" held="<<f.body.heldLight
              <<" shift="<<camera.offsetX<<","<<camera.offsetY
 
@@ -237,6 +240,14 @@ struct Session {
             next->resize(px(W-1)-px(1),sceneHeight());
             renderer=std::move(next);dirty=true;previousEpoch=epoch;
             reframe(frame->body.outfit);
+            const auto& scene=renderer->scene;
+            std::ofstream(home/L"mirror.log",std::ios::app)<<GetTickCount64()<<" mirror outfit="<<epoch
+                <<" loaded="<<renderer->loaded<<" missing="<<renderer->missing
+                <<" native="<<(scene.prepared-scene.approximated-scene.adapted)<<" adapted="<<scene.adapted<<" universal="<<scene.approximated
+                <<" partial="<<scene.partial<<" faceLayers="<<scene.faces<<" waves="<<scene.waves
+                <<" probes="<<scene.probeUsers<<" meshUpdates="<<scene.updateUsers<<" environment="<<scene.envUsers
+                <<" common_missing="<<scene.commonMissing<<" typed_defaults="<<scene.typedDefaults<<" map_defaults="<<scene.defaultsUsed<<" available="<<renderer->available()
+                <<" detail="<<scene.reason<<'\n';
             if(verify)trace<<GetTickCount64()<<" programs="<<renderer->scene.ready
                 <<" complete="<<renderer->available()<<" textures="<<renderer->colors.size()
                 <<" bytes="<<renderer->textureBytes<<" detail="<<renderer->scene.reason<<std::endl;

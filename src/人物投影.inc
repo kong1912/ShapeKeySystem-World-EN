@@ -65,7 +65,7 @@ void castShadows(const Bind (&projections)[4]){
         ctx->RSSetViewports(1,&vp);
         memcpy(lightView,&projections[i],sizeof(Bind));
         ctx->UpdateSubresource(kit.view.Get(),0,nullptr,lightView,0,0);
-        for(auto& m:meshes)if(m.visible&&!m.material.blend&&m.material.family<2){
+        for(auto& m:meshes)if(m.visible&&!m.material.blend&&m.material.layout&&m.material.layout->caster){
             kit.vertex(ctx.Get(),m.material,m.slot);
             ctx->PSSetShaderResources(0,1,colors[m.texture].GetAddressOf());
             drawGeometry(m);
