@@ -1,6 +1,6 @@
 // Drawn controls keep the standard Win32 keyboard, IME, selection and slider semantics.
 RECT logical(int x,int y,int w,int height){return {px(x),px(y),px(x+w),px(y+height)};}
-RECT faceRect(){return embedded?logical(geometry.faceX,geometry.faceY,geometry.faceSize,geometry.faceSize):logical(32,191,154,154);}
+RECT faceRect(){return embedded?logical(geometry.faceX,geometry.faceY,geometry.faceSize,geometry.faceSize):logical(32,225,154,154);}
 void pickZone(int zone){
     int next=skin::categoryForZone[zone];
     select(Category,sel(Category)==next?0:next);fillKeys();
@@ -89,7 +89,7 @@ void drawPanel(HDC target,RECT invalid){
             LinearGradientBrush head(Point(0,0),Point(500,0),appearance.panelLight()?Color(222,233,255):Color(26,44,57),rgb(tone.header));
             g.FillRectangle(&head,1,1,499,68);
             SolidBrush end(rgb(tone.header));g.FillRectangle(&end,500,1,159,68);
-            drawRose(g);drawDial(g);
+            drawRose(g);g.TranslateTransform(0.f,34.f);drawDial(g);
         }
         line(dc,px(5),px(4),px(655),px(4),tone.edge);
         line(dc,px(1),px(69),px(659),px(69),tone.ochre);
@@ -97,6 +97,8 @@ void drawPanel(HDC target,RECT invalid){
         textAt(63,26,250,33,L"世界形态键",titleFont,tone.ink);
         textAt(482,22,19,25,L"✧",strongFont,live.mode=="auto"&&live.face?tone.jade:tone.soft);
         line(dc,px(560),px(28),px(560),px(42),tone.edge);
+        // The standalone header stays fixed above the page tabs.
+        OffsetViewportOrgEx(dc,0,px(34),nullptr);
         glyph(dc,Glyph::Shield,px(19),px(84),px(13),tone.muted);
         textAt(39,78,59,25,outfit&&outfit->savePreview?L"存档预览":L"当前装备",smallFont,tone.muted);
         glyph(dc,Glyph::Book,px(19),px(115),px(13),tone.muted);
@@ -105,17 +107,18 @@ void drawPanel(HDC target,RECT invalid){
         line(dc,px(211),px(159),px(211),px(407),tone.rule);
         textAt(19,158,13,24,L"◆",smallFont,tone.brass);textAt(31,158,140,24,L"面部区域",headingFont,tone.ink);
         textAt(226,158,13,24,L"◆",smallFont,tone.brass);textAt(238,158,140,24,L"形态键",headingFont,tone.ink);
-        auto face=faceRect();RECT intersect{};
-        if(portrait&&IntersectRect(&intersect,&face,&invalid))portrait->draw(dc,face,zoneForCategory(sel(Category)),hoverZone);
+        auto face=faceRect();RECT intersect{};OffsetRect(&face,0,-px(34));
+        if(portrait)portrait->draw(dc,face,zoneForCategory(sel(Category)),hoverZone);
         auto search=logical(226,187,305,25);fill(dc,search,tone.field);border(dc,search,tone.edge);
         textAt(234,187,65,25,L"⌕  搜索键名",smallFont,tone.muted);
         auto weight=logical(19,421,622,72);fill(dc,weight,tone.card);border(dc,weight,tone.edge);
         textAt(32,431,80,28,L"当前形态键",smallFont,tone.muted);
         if(expanded)line(dc,px(19),px(549),px(641),px(549),tone.rule);
-        if(diagnostic&&invalid.bottom>=px(549))drawNetwork(dc);
+        OffsetViewportOrgEx(dc,0,-px(34),nullptr);
+        if(diagnostic&&invalid.bottom>=px(583))drawNetwork(dc);
     }
     if(expanded&&!diagnostic){
-        const int x=embedded?15:19,y=embedded?geometry.advancedY+99:650;
+        const int x=embedded?15:19,y=embedded?geometry.advancedY+99:684;
         const int right=embedded?geometry.right():641;
         line(dc,px(x),px(y-6),px(right),px(y-6),tone.rule);
         type(dc,logical(x,y,49,25),L"主界面",font,tone.ink);
@@ -125,6 +128,7 @@ void drawPanel(HDC target,RECT invalid){
             type(dc,logical(x+319,y,72,25),L"配色自动保存",smallFont,tone.muted);
         line(dc,px(boundary),px(y+5),px(boundary),px(y+20),tone.edge);
     }
+    if(invalid.top<px(104))fill(dc,logical(1,70,(embedded?geometry.width:panelWidth)-2,34),tone.header);
     BitBlt(target,invalid.left,invalid.top,invalid.right-invalid.left,invalid.bottom-invalid.top,
            dc,invalid.left,invalid.top,SRCCOPY);
     SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);
@@ -157,6 +161,14 @@ bool drawItem(const DRAWITEMSTRUCT& d){
     const bool light=appearance.panelLight();
     if(d.CtlType==ODT_BUTTON){
         int id=int(d.CtlID);
+        if(id>=TabFace&&id<=TabFiles){
+            bool active=id==activeTab;
+            fill(dc,r,chosen?tone.active:active?tone.bg:tone.header);
+            type(dc,r,label(d.hwndItem),active?buttonFont:font,active?tone.brass:tone.muted,DT_CENTER);
+            if(active)fill(dc,{r.left+px(8),r.bottom-px(3),r.right-px(8),r.bottom},tone.brass);
+            if(focus)focusBorder(dc,r);
+            return true;
+        }
         bool region=id>=ZoneBrow&&id<=ZoneMouth;
         int z=region?id-ZoneBrow:-1;
         bool zoneOn=(region&&zoneForCategory(sel(Category))==z)||(id==MirrorButton&&mirror::showing())||(id==NetworkView&&diagnostic);
@@ -245,8 +257,9 @@ LRESULT CALLBACK paintControl(HWND control,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
     PAINTSTRUCT ps{};auto dc=msg==WM_PAINT?BeginPaint(control,&ps):reinterpret_cast<HDC>(wp);
     RECT r{};GetClientRect(control,&r);
     bool enabled=IsWindowEnabled(control)!=FALSE,focused=GetFocus()==control;
-    if(GetDlgCtrlID(control)==Slider){
-        fill(dc,r,tone.card);RECT thumb{};SendMessageW(control,TBM_GETTHUMBRECT,0,reinterpret_cast<LPARAM>(&thumb));
+    int id=GetDlgCtrlID(control);
+    if(id==Slider||id==studio::Weight||id==studio::Inputs){
+        fill(dc,r,id==Slider?tone.card:tone.bg);RECT thumb{};SendMessageW(control,TBM_GETTHUMBRECT,0,reinterpret_cast<LPARAM>(&thumb));
         int cy=(r.top+r.bottom)/2,half=(thumb.right-thumb.left)/2,x=thumb.left+half;
         RECT track{std::max(px(3),half),cy-px(2),r.right-std::max(px(3),half),cy+px(2)};
         fill(dc,track,tone.edge);auto used=track;used.right=std::clamp(x,int(track.left),int(track.right));
@@ -261,6 +274,10 @@ LRESULT CALLBACK paintControl(HWND control,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
         fill(dc,r,tone.field);border(dc,r,focused?tone.jade:tone.edge);
         int n=int(SendMessageW(control,CB_GETCURSEL,0,0));
         auto s=n<0?std::wstring(GetDlgCtrlID(control)==CharacterBox?L"未识别到角色":L""):itemText(control,CB_GETLBTEXTLEN,CB_GETLBTEXT,n);
+        if(n<0&&id==studio::Who)s=L"请选择角色";
+        if(n<0&&id==studio::Config)s=SendMessageW(control,CB_GETCOUNT,0,0)?L"选择预设":L"暂无预设";
+        if(n<0&&id==studio::Groups)s=L"请先预览或切换预设";
+        if(n<0&&id==studio::Options)s=L"选择选项";
         auto t=r;t.left+=px(9);t.right-=px(27);
         if(GetDlgCtrlID(control)==CharacterBox&&n>=0){
             const auto split=s.rfind(L"   ");

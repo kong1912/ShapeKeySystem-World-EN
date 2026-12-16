@@ -145,7 +145,6 @@ DWORD WINAPI worker(void*){
         interfaceState.dir=dir/L"presets";
         if(!interfaceState.reload())log("presets: "+interfaceState.error);
         {std::lock_guard guard(interfaceState.lock);interfaceState.running=true;}
-        panel.openCombos=combo::studio::open;
         startPanel(panel);
         auto run=std::make_unique<Runtime>();
         run->run();

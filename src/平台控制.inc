@@ -30,9 +30,12 @@ bool setupPanel(skin::Portrait& art){
         registration.final=true;registration.status=platform::classFailed;
         data->uiMode=platform::classFailed;
     }
+    cls.lpfnWndProc=studio::handle;cls.lpszClassName=toolClass;
+    if(!RegisterClassW(&cls)){UnregisterClassW(platform::rootClass,module);UnregisterClassW(platform::panelClass,module);return false;}
     return true;
 }
 void cleanupPanel(){
+    UnregisterClassW(toolClass,module);
     UnregisterClassW(platform::rootClass,module);UnregisterClassW(platform::panelClass,module);
     dropFonts(fonts());useFonts({});
     for(auto& s:surfaces){

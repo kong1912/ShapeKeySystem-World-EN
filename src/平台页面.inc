@@ -15,6 +15,8 @@ struct ViewHistory {
 void releaseCanvas(HWND w) noexcept {
     if(w!=wnd)return;
     KillTimer(w,1);
+    if(activeTab!=TabFace){expanded=wasExpanded;diagnostic=wasDiagnostic;}
+    dropTools();
     if(ready){
         ready=false;
         try{
@@ -49,7 +51,8 @@ void refreshHubVisibility(){
         if(shown)++data->reloadRequest;
         else data->network.reset();
     }
-    if(!shown){network.reset();return;}
+    if(!shown){network.reset();if(tools)tools->suspend();return;}
+    if(tools&&activeTab!=TabFace)tools->resume();
     sampleState();reloadSlots();syncMode();showKey(true);refreshStatus();
 }
 int mirrorDpi(){

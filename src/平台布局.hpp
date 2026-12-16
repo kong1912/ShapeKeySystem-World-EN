@@ -6,7 +6,7 @@ namespace sks::platform {
 // sidebar search, user resizing and per-monitor scaling all change this
 // rectangle independently of the game's client and its DPI.
 struct Geometry {
-    static constexpr int minimumDpi=82, minWidth=624, minHeight=408, advancedSpace=132;
+    static constexpr int minimumDpi=82, minWidth=624, minHeight=442, advancedSpace=132;
     int scale=96,width=minWidth,height=minHeight,cut=211,bodyEnd=303;
     int faceSize=150,faceX=31,faceY=101,weightY=310,footerY=370,advancedY=408;
     int right() const {return width-15;}
@@ -26,11 +26,11 @@ struct Geometry {
         a.weightY=a.footerY-60;
         a.bodyEnd=a.weightY-8;
         const int zoneBottom=a.bodyEnd-51;
-        const int zoneHeight=zoneBottom-98;
+        const int zoneHeight=zoneBottom-132;
         a.cut=std::clamp(std::min(a.width*31/100,zoneHeight*118/100+31),203,338);
         a.faceSize=std::min(zoneHeight*92/100,(a.cut-28)*85/100);
         a.faceX=(a.cut-a.faceSize+2)/2;
-        a.faceY=98+(zoneHeight-a.faceSize)/2;
+        a.faceY=132+(zoneHeight-a.faceSize)/2;
         return a;
     }
 };

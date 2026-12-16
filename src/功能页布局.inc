@@ -1,0 +1,198 @@
+// Each page reuses the same actor, key picker and draft. Only visible controls
+// participate in tab navigation. Minimum client area is 622 x 337 logical units.
+int page=0;
+bool light=true,suspended=false;
+HFONT heading{};
+int savedSignal[8]{0,0,0,9,0,2,0,0};
+enum Page {Sculpt=1,GroupPage,Rules,Animation,Drivers,Mocap,Files};
+void freeUi(){
+    if(heading)DeleteObject(heading);
+    if(font)DeleteObject(font);
+    if(bg)DeleteObject(bg);
+    heading=font=nullptr;bg=nullptr;
+}
+~View(){freeUi();}
+void style(int scale){
+    if(font&&scale==dpi&&light==skin::appearance.panelLight())return;
+    freeUi();dpi=scale;light=skin::appearance.panelLight();
+    auto create=[&](int size,int weight){return CreateFontW(-px(size),0,0,0,weight,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");};
+    font=create(12,FW_NORMAL);heading=create(14,FW_BOLD);
+    auto& colors=skin::panelColors();
+    bg=CreateSolidBrush(colors.bg);
+    for(int id=Who;id<=EndId;id++)if(auto item=h(id)){
+        SendMessageW(item,WM_SETFONT,(WPARAM)(id==PageTitle||id==FileTitle?heading:font),0);
+        if(isBox(id)){
+            msg(id,CB_SETITEMHEIGHT,WPARAM(-1),std::max(8,px(24)-6));
+            msg(id,CB_SETITEMHEIGHT,0,px(22));
+            msg(id,CB_SETDROPPEDWIDTH,px(id==Signal?310:265));
+        }
+    }
+    SetWindowTheme(h(List),light?L"Explorer":L"DarkMode_Explorer",nullptr);
+    msg(List,LB_SETITEMHEIGHT,0,px(23));
+}
+static bool isBox(int i){return i==Who||i==Config||i==Groups||i==Options||i==Signal||i==Curve||i==Scope||i==Loop||i==Combine;}
+void layout(int next,int scale){
+    using namespace skin;
+    if(page!=next){
+        if(touched)touch(false);
+        if(index(Signal)>=0)savedSignal[page]=index(Signal);
+        page=next;
+        if(page==Mocap||page==Drivers||page==Rules){
+            msg(Signal,CB_RESETCONTENT);
+            if(page==Mocap){
+                for(auto& n:Capture::names())add(Signal,wide(n.substr(3)));
+            }else{
+                const wchar_t* names[]={L"底层权重",L"周期眨眼",L"呼吸",L"血量百分比",L"受伤",L"治疗",L"动作编号",L"动作帧",L"战斗状态",L"按住互动",L"外部面捕",L"原生脸可用",L"选档预览"};
+                for(auto label:names)add(Signal,label);
+                for(auto& spec:signalSpecs)add(Signal,spec.label);
+                for(auto& n:Capture::names())add(Signal,wide(n));
+            }
+            msg(Signal,CB_SETCURSEL,savedSignal[page]);
+            set(Diagnostic,L"等待输入…");
+        }
+    }
+    style(scale);
+    RECT rc{};GetClientRect(w,&rc);
+    int width=std::max(622,MulDiv(rc.right,96,dpi)),height=std::max(337,MulDiv(rc.bottom,96,dpi));
+    int left=13,right=width-13,mid=width*42/100,x=mid+13,n=right-x,l=mid-left-13;
+    int bottom=height-36;
+    bool show[EndId+1]{};
+    auto place=[&](int id,int xx,int y,int ww,int hh=24){
+        show[id]=true;
+        int ey=isBox(id)?y+236:y+hh;
+        SetWindowPos(h(id),nullptr,px(xx),px(y),px(xx+ww)-px(xx),px(ey)-px(y),SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOREDRAW);
+    };
+    auto title=[&](int id,const wchar_t* caption,int a,int b,int c){
+        set(id,caption);place(id,a,b,c);
+    };
+    auto row=[&](int a,int y,int width,std::initializer_list<int> ids){
+        int i=0,count=int(ids.size());
+        for(int id:ids){int xx=a+(width+6)*i/count;place(id,xx,y,a+(width+6)*(i+1)/count-6-xx);i++;}
+    };
+    int gap=width*48/100;
+    title(ActorLabel,L"对象",left,9,29);place(Who,left+34,9,gap-left-86);place(Refresh,gap-47,9,47);
+    title(PresetLabel,L"预设",gap+10,9,30);place(Config,gap+44,9,right-gap-156);
+    place(Select,right-106,9,56);place(Scan,right-44,9,44);
+    if(page!=Files){
+        title(FilterLabel,L"找键",left,49,31);place(Filter,left+34,49,l-34);
+        place(List,left,80,l,height-242);
+        place(Detail,left,height-161,l,22);place(Live,left,height-138,l);
+        place(Weight,left,height-111,l-73);place(Precise,left+l-67,height-111,67);
+        row(left,height-77,l,{Apply,Initial,Follow});
+        static const wchar_t* headers[]={L"",L"捏脸与试调",L"键组与选项",L"条件规则",L"动画轨道",L"信号驱动",L"面捕映射"};
+        title(PageTitle,headers[page],x,48,n-100);place(All,right-92,48,92);
+        auto labelRow=[&](int id,const wchar_t* text,int y,int control){
+            title(id,text,x,y,64);place(control,x+66,y,n-66);
+        };
+        if(page==Sculpt){
+            labelRow(Text1,L"显示别名",82,Alias);
+            labelRow(Text2,L"备注",113,Note);
+            labelRow(Text3,L"分组名称",144,GroupName);
+            place(Label,x,178,n-152);place(Merge,right-146,178,146);
+            row(x,213,n,{AddKey,CaptureAll});
+            title(Hint,L"拖动左侧滑块试调，加入草稿后可到键组页联动。",x,249,n);
+        }else if(page==GroupPage){
+            row(x,79,n,{Groups,Options});
+            place(Inputs,x,108,n-74);place(Scale,right-68,108,68);
+            row(x,137,n,{Choose,Off,Return});
+            title(Text1,L"编辑草稿",x,170,75);place(Title,x+77,170,n-149);place(New,right-66,170,66);
+            place(GroupName,x,201,n/2-3);place(OptionName,x+n/2+3,201,n-n/2-3);
+            row(x,232,n,{AddGroup,AddOption,AddKey});
+            title(Hint,L"上方控制生效预设。下方的键追加到草稿末项。",x,261,n);
+        }else if(page==Rules){
+            labelRow(Text1,L"触发信号",80,Signal);
+            place(Diagnostic,x,108,n);
+            title(Text2,L"触发区间",x,138,65);row(x+66,138,n-66,{Min,Max});
+            labelRow(Text3,L"组合方式",169,Combine);
+            row(x,201,n,{Rule,ExtraRule,Poke});
+            title(Hint,L"新规则使用左侧键与数值。预览后可按住测试互动。",x,239,n);
+        }else if(page==Animation){
+            labelRow(Text1,L"时长 ms",80,Duration);
+            labelRow(Text2,L"变化曲线",111,Curve);
+            labelRow(Text3,L"播放方式",142,Loop);
+            row(x,177,n,{Track,StartRec});
+            title(Hint,L"动画从模型初值到左侧数值。录制时可拖动滑块。",x,212,n);
+            place(RecordInfo,x,243,n);
+        }else{
+            labelRow(Text1,page==Mocap?L"面捕通道":L"输入信号",80,Signal);place(Diagnostic,x,108,n);
+            title(Text2,L"增益",x,137,n/3-5);title(Text3,L"偏移",x+n/3+2,137,n/3-6);title(Text4,L"平滑 ms",x+2*n/3+4,137,n/3-5);
+            row(x,163,n,{Gain,Bias,Smooth});
+            if(page==Drivers)row(x,199,n,{Map,Poke});
+            else row(x,199,n,{Map,AutoMap});
+            title(Hint,page==Drivers?L"映射到左侧键。按住互动会向 in.touch 发送 1。":L"预览时读取本机 mocap/live.json，需要外部面捕桥。",x,233,n);
+            if(page==Mocap)place(CaptureInfo,x,259,n);
+        }
+    }else{
+        title(FileTitle,L"组合预设",left,49,90);
+        place(Import,right-285,49,90);place(Load,right-188,49,88);place(Export,right-93,49,93);
+        title(Text1,L"生效对象",left,82,60);place(Scope,left+64,82,118);
+        title(Text2,L"优先级",left+190,82,45);place(Priority,left+241,82,51);
+        place(Rebind,left+300,82,right-left-420);place(Save,right-114,82,114);
+        place(Doc,left,114,right-left,height-202);
+        place(Take,right-120,height-80,120);
+        title(Hint,L"预设按装备载入，优先级 0 仅手动启用。保存后点重扫。",left,height-80,right-left-128);
+    }
+    place(Info,left,bottom,right-left-246);
+    place(Undo,right-240,bottom,45);place(Redo,right-190,bottom,45);
+    place(Preview,right-140,bottom,80);place(Stop,right-55,bottom,55);
+    for(int id=Who;id<=EndId;id++)if(auto c=h(id)){
+        if(bool(GetWindowLongW(c,GWL_STYLE)&WS_VISIBLE)!=show[id])ShowWindow(c,show[id]?SW_SHOWNA:SW_HIDE);
+    }
+    resume();
+    RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+}
+// The focused edit remains native for caret movement, IME and selection.
+static LRESULT CALLBACK editPaint(HWND edit,UINT msg,WPARAM a,LPARAM b,UINT_PTR,DWORD_PTR){
+    if(msg==WM_PRINTCLIENT||(msg==WM_PAINT&&GetFocus()!=edit)){
+        auto v=(View*)GetWindowLongPtrW(GetParent(edit),GWLP_USERDATA);
+        if(v)try{
+            auto text=v->value(GetDlgCtrlID(edit));
+            if(text.empty()){
+                wchar_t cue[96]{};
+                if(SendMessageW(edit,EM_GETCUEBANNER,(WPARAM)cue,96))text=cue;
+            }
+            PAINTSTRUCT ps{};auto dc=msg==WM_PRINTCLIENT?HDC(a):BeginPaint(edit,&ps);
+            RECT r{};GetClientRect(edit,&r);
+            auto& c=skin::panelColors();
+            skin::fill(dc,r,c.field);skin::border(dc,r,c.edge);
+            r.left+=v->px(5);r.right-=v->px(3);
+            skin::type(dc,r,text,v->font,GetWindowTextLengthW(edit)?c.ink:c.muted);
+            if(msg==WM_PAINT)EndPaint(edit,&ps);
+            return 0;
+        }catch(...){}
+    }
+    auto result=DefSubclassProc(edit,msg,a,b);
+    if(msg==WM_SETFOCUS||msg==WM_KILLFOCUS||msg==WM_SETTEXT)InvalidateRect(edit,nullptr,FALSE);
+    return result;
+}
+void paint(HDC dc){
+    auto& tone=skin::panelColors();
+    RECT rc{};GetClientRect(w,&rc);
+    skin::fill(dc,rc,tone.bg);
+    skin::fill(dc,{0,0,rc.right,px(41)},tone.card);
+    skin::fill(dc,{0,rc.bottom-px(43),rc.right,rc.bottom},tone.card);
+    if(page!=Files)skin::line(dc,rc.right*42/100,px(51),rc.right*42/100,rc.bottom-px(54),tone.rule);
+}
+void draw(const DRAWITEMSTRUCT& d){
+    using namespace skin;
+    auto& c=panelColors();int id=d.CtlID;auto r=d.rcItem;
+    if(id==List){
+        bool chosen=d.itemState&ODS_SELECTED;
+        fill(d.hDC,r,chosen?c.active:c.field);
+        if(d.itemID>=visible.size())return;
+        auto& k=keys.at(visible[d.itemID]);
+        if(chosen)fill(d.hDC,{r.left,r.top,r.left+px(3),r.bottom},c.brass);
+        RECT name=r;name.left+=px(8);name.right-=px(55);
+        type(d.hDC,name,wide(*k.alias?k.alias:k.name),font,chosen?c.brass:c.ink);
+        RECT tag=r;tag.left=tag.right-px(54);tag.right-=px(6);
+        type(d.hDC,tag,part(k.part)+L" "+std::to_wstring(k.mesh),font,c.muted,DT_RIGHT);
+        line(d.hDC,r.left,r.bottom-1,r.right,r.bottom-1,c.rule);
+        return;
+    }
+    bool primary=id==Preview||id==Save||id==Choose||id==Map||id==Track||id==Rule||id==AddKey;
+    bool down=(d.itemState&ODS_SELECTED)!=0;
+    fill(d.hDC,r,down?c.active:primary?c.brass:c.raised);
+    border(d.hDC,r,primary?c.brass:c.edge);
+    type(d.hDC,r,value(id),font,primary&&!down?c.field:c.ink,DT_CENTER);
+    if(d.itemState&ODS_FOCUS){InflateRect(&r,-3,-3);DrawFocusRect(d.hDC,&r);}
+}

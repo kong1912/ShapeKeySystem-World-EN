@@ -97,7 +97,7 @@ struct Portrait {
     }
     void load(HMODULE module){
         for(int i=0;i<int(layers.size());++i){
-            auto r=FindResourceW(module,MAKEINTRESOURCEW(201+i),RT_RCDATA);if(!r)continue;
+            auto r=FindResourceW(module,MAKEINTRESOURCEW(201+i),MAKEINTRESOURCEW(10) /* RT_RCDATA */);if(!r)continue;
             auto bytes=static_cast<const BYTE*>(LockResource(LoadResource(module,r)));
             if(!bytes)continue;
             streams[i]=SHCreateMemStream(bytes,SizeofResource(module,r));if(!streams[i])continue;

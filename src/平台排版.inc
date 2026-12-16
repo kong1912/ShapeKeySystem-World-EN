@@ -50,15 +50,16 @@ void arrangeControls(){
     combo(CharacterBox,nameX,37,buttonX-nameX-8);
     place(MirrorButton,buttonX,7,111,25);
     place(ApplyTemplate,buttonX,37,111,25);
-    place(LiveMode,cut-80,75,74,21);
-    place(Description,right-120,75,120,21);
-    place(Search,x+72,103,right-156-x-72,19);
+    arrangeTabs(a.width);
+    place(LiveMode,cut-80,109,74,21);
+    place(Description,right-120,109,120,21);
+    place(Search,x+72,137,right-156-x-72,19);
     SendMessageW(h(Search),EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(4),px(3)));
-    place(ClearSearch,right-155,102,37,21);
-    combo(Category,right-109,100,109);
+    place(ClearSearch,right-155,136,37,21);
+    combo(Category,right-109,134,109);
     int half=(cut-34)/2;
     for(int i=0;i<4;++i)place(ZoneBrow+i,15+(i%2)*(half+6),a.bodyEnd-49+(i/2)*26,half,23);
-    place(Keys,x,131,right-x,a.bodyEnd-131);
+    place(Keys,x,165,right-x,a.bodyEnd-165);
     SendMessageW(h(Keys),LB_SETITEMHEIGHT,0,px(24));
     int y=a.weightY;
     place(KeyTitle,100,y+4,right-240,24);place(Value,right-134,y+1,122,28);
@@ -73,8 +74,7 @@ void arrangeControls(){
     place(SourceLabel,15,y+4,modeX-24,21);
     place(ModeLabel,modeX,y+4,right-modeX,21);
     combo(Source,15,y+27,modeX-25);combo(Mode,modeX,y+27,right-modeX);
-    place(Stats,15,y+61,right-438,26);
-    place(ComboEditor,right-414,y+61,99,26);
+    place(Stats,15,y+61,right-330,26);
     place(Calibrate,right-99,y+61,99,26);place(MarkTongue,right-99,y+61,99,26);
     place(PreviewTongue,right-204,y+61,98,26);
     place(NetworkView,diagnostic?right-99:right-309,y+61,99,26);
@@ -128,7 +128,7 @@ void layoutHub(bool jump){
     bar(SB_HORZ,w,cw,scrollX);bar(SB_VERT,ht,ch,scrollY);
     updateFonts(geometry.scale);
     SetWindowPos(wnd,nullptr,-scrollX,-scrollY,w,ht,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOREDRAW);
-    arrangeControls();
+    arrangeControls();layoutTools();
     arranging=false;
     RedrawWindow(viewport,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_FRAME);
 }

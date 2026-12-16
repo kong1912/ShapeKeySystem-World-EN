@@ -8,13 +8,14 @@
 #include "镜窗布局.hpp"
 #include "平台接入.hpp"
 #include "平台布局.hpp"
+#include "组合编辑.hpp"
 
 namespace sks {
 namespace {
 constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部"};
 constexpr const char* modes[]={"","auto","manual","play","motion","off"};
 enum Id {Slot=101,MeshBox,Search,Category,Keys,Slider,Source,Release,ApplyTemplate,Save,Mode,Status,Description,Value,KeyTitle,SourceLabel,Stats,SaveState,ClearSearch,Calibrate,PreviewTongue,MarkTongue,CharacterBox,Advanced,ModeLabel,ZoneBrow,ZoneEye,ZoneCheek,ZoneMouth,ClosePanel,LiveMode,MirrorButton,NetworkView,PrevHunter,NextHunter,
-    PanelLight,PanelDark,MirrorLight,MirrorDark,ComboEditor,LastControl=ComboEditor};
+    PanelLight,PanelDark,MirrorLight,MirrorDark,TabFace,TabSculpt,TabGroups,TabRules,TabAnimation,TabDrive,TabCapture,TabFiles,LastControl=TabFiles};
 platform::Registration registration;
 platform::Geometry geometry;
 HINSTANCE module{};
@@ -34,7 +35,7 @@ skin::Portrait* portrait{};
 int hoverZone=-1;
 std::wstring equipmentCaption,health;
 bool cancelDrag=false;
-constexpr int panelWidth=660,compactHeight=550,diagnosticHeight=651,advancedHeight=685;
+constexpr int panelWidth=660,compactHeight=584,diagnosticHeight=685,advancedHeight=719;
 PanelData* data{};int dpi=96;bool ready=false,shownOnce=false;
 std::shared_ptr<const Outfit> outfit;
 bool expanded=false,diagnostic=false;
@@ -43,9 +44,9 @@ std::shared_ptr<const OnlineStatus> network;
 RECT logical(int x,int y,int w,int height);
 RECT faceRect();
 int contentHeight(){return !expanded?compactHeight:diagnostic?diagnosticHeight:advancedHeight;}
-int diagnosticTop(){return embedded?geometry.advancedY:549;}
+int diagnosticTop(){return embedded?geometry.advancedY:583;}
 RECT diagnosticRect(int x,int y,int width,int height){
-    if(!embedded)return logical(x,y,width,height);
+    if(!embedded)return logical(x,y+34,width,height);
     auto mapX=[](int v){return 15+MulDiv(v-19,geometry.width-30,622);};
     return logical(mapX(x),diagnosticTop()+y-549,mapX(x+width)-mapX(x),height);
 }
@@ -229,7 +230,7 @@ void reloadSlots(){
         PostMessageW(wnd,WM_APP+8,0,0);
     }
     auto previous=selectedKey();filtered.clear();outfit=std::move(fresh);
-    auto badge=embedded?logical(geometry.keyX(),6,76,26):logical(38,78,61,25);InvalidateRect(wnd,&badge,FALSE);
+    auto badge=embedded?logical(geometry.keyX(),6,76,26):logical(38,112,61,25);InvalidateRect(wnd,&badge,FALSE);
     refreshCharacters();fillKeys(previous);tell(L"");
 }
 #include "联机面板.inc"
@@ -350,7 +351,10 @@ bool inGame(){
     return fg&&(fg==game||fg==wnd||(link&&fg==link->window.load()));
 }
 void advancedLayout(bool open);
-void hide(){if(embedded)return;bool focus=inGame();ShowWindow(wnd,SW_HIDE);if(diagnostic){diagnostic=false;advancedLayout(true);}if(focus&&IsWindow(game))SetForegroundWindow(game);}
+constexpr bool additionalControl(int id);
+void moveCanvas(int,int);
+#include "功能导航.inc"
+void hide(){if(embedded)return;if(activeTab!=TabFace)showTab(TabFace);bool focus=inGame();ShowWindow(wnd,SW_HIDE);if(diagnostic){diagnostic=false;advancedLayout(true);}if(focus&&IsWindow(game))SetForegroundWindow(game);}
 void toggle(){
     if(IsWindowVisible(wnd)){hide();return;}
     {std::lock_guard guard(data->lock);++data->reloadRequest;}
@@ -412,7 +416,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             caption(MirrorButton,mirror::showing()?L"关闭表情镜":L"打开表情镜");
             bool faceActive=live.mode=="auto"&&live.face;
             sampleState();reloadSlots();showKey(false);saves.display();refreshStatus();
-            if(faceActive!=(live.mode=="auto"&&live.face)){auto r=embedded?logical(geometry.cut-98,74,15,23):logical(498,22,19,25);InvalidateRect(w,&r,FALSE);}
+            if(faceActive!=(live.mode=="auto"&&live.face)){auto r=embedded?logical(geometry.cut-98,108,15,23):logical(498,22,19,25);InvalidateRect(w,&r,FALSE);}
         }
         return 0;}
     case WM_APP+8:cancelDrag=false;return 0;
@@ -435,7 +439,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         if(id==Release&&ev==BN_CLICKED)release();
         if(id==Source&&ev==CBN_SELCHANGE)setBinding();
         if(id==ApplyTemplate&&ev==BN_CLICKED)useTemplate(true);
-        if(id==ComboEditor&&expanded&&!diagnostic&&ev==BN_CLICKED&&data->openCombos)data->openCombos();
+        if(id>=TabFace&&id<=TabFiles&&ev==BN_CLICKED)showTab(id);
         if(id==Advanced&&ev==BN_CLICKED)advancedLayout(!expanded);
         if(expanded&&id==NetworkView&&ev==BN_CLICKED){diagnostic=!diagnostic;advancedLayout(true);}
         if(diagnostic&&(id==PrevHunter||id==NextHunter)&&ev==BN_CLICKED)browseNetwork(id==NextHunter?1:-1);
@@ -480,14 +484,14 @@ constexpr bool additionalControl(int id){
     switch(id){
     case Save:case PanelLight:case PanelDark:case MirrorLight:case MirrorDark:
     case SourceLabel:case ModeLabel:case Source:case Mode:case Stats:case Calibrate:case PreviewTongue:
-    case ComboEditor:case MarkTongue:case NetworkView:case PrevHunter:case NextHunter:return true;
+    case MarkTongue:case NetworkView:case PrevHunter:case NextHunter:return true;
     default:return false;
     }
 }
 LRESULT CALLBACK focusScroll(HWND,UINT,WPARAM,LPARAM,UINT_PTR,DWORD_PTR);
 HWND child(const wchar_t* type,const wchar_t* text,DWORD style,int id,int x,int y,int width,int height){
     if(embedded&&wcscmp(type,L"STATIC")==0)style|=SS_CENTERIMAGE;
-    HWND item=CreateWindowExW(0,type,text,WS_CHILD|(embedded?0:WS_VISIBLE)|style,px(x),px(y),px(width),px(height),wnd,reinterpret_cast<HMENU>(INT_PTR(id)),nullptr,nullptr);
+    HWND item=CreateWindowExW(0,type,text,WS_CHILD|(embedded?0:WS_VISIBLE)|style,px(x),px(!embedded&&y>=70?y+34:y),px(width),px(height),wnd,reinterpret_cast<HMENU>(INT_PTR(id)),nullptr,nullptr);
     if(!item)return nullptr;
     SendMessageW(item,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     if(embedded&&(style&WS_TABSTOP))SetWindowSubclass(item,focusScroll,2,0);
@@ -503,6 +507,8 @@ void widgets(bool detailsOnly=false){
     auto button=[](int id,const wchar_t* t,int x,int y,int width,int height=28){
         return child(L"BUTTON",t,BS_OWNERDRAW|WS_TABSTOP,id,x,y,width,height);};
     if(!detailsOnly){
+        for(int i=TabFace;i<=TabFiles;++i)button(i,tabTitles[i-TabFace],0,0,10,32);
+        if(!embedded)arrangeTabs(panelWidth);
         button(MirrorButton,L"打开表情镜",363,20,104,29);
         stat(L"",LiveMode,504,27,54);
         if(!embedded){
@@ -544,10 +550,9 @@ void widgets(bool detailsOnly=false){
     add(Source,L"沿用原配置");add(Source,L"不绑定");
     for(auto& spec:signalSpecs)add(Source,spec.label);
     for(auto s:{L"沿用原配置",L"自动表情",L"手动权重",L"循环演示",L"游戏动作帧",L"暂停并还原"})add(Mode,s);
-    button(ComboEditor,L"组合编辑",227,610,96,27);
     button(NetworkView,L"同场诊断",332,610,97,27);
     button(PrevHunter,L"上一位",495,554,68,24);button(NextHunter,L"下一位",573,554,68,24);
-    stat(L"",Stats,19,618,202);button(Calibrate,L"重采中性脸",544,610,97,27);
+    stat(L"",Stats,19,618,300);button(Calibrate,L"重采中性脸",544,610,97,27);
     button(PreviewTongue,L"试播伸舌",439,610,98,27);button(MarkTongue,L"记住动作帧",544,610,97,27);
     button(PanelLight,L"主界面浅色",71,650,46,25);button(PanelDark,L"主界面深色",117,650,46,25);
     button(MirrorLight,L"表情镜浅色",237,650,46,25);button(MirrorDark,L"表情镜深色",283,650,46,25);
@@ -569,10 +574,10 @@ void advancedLayout(bool open){
     }else data->wantNetwork=!embedded||shownInHub;
     if(h(NetworkView)){
         caption(NetworkView,diagnostic?L"返回设置":L"同场诊断");
-        if(!embedded)SetWindowPos(h(NetworkView),nullptr,px(diagnostic?544:332),px(610),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        if(!embedded)SetWindowPos(h(NetworkView),nullptr,px(diagnostic?544:332),px(644),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         ShowWindow(h(NetworkView),open?SW_SHOWNA:SW_HIDE);
         for(int id:{PrevHunter,NextHunter})ShowWindow(h(id),diagnostic?SW_SHOWNA:SW_HIDE);
-        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,Save,ComboEditor})
+        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,Save})
             ShowWindow(h(id),open&&!diagnostic?SW_SHOWNA:SW_HIDE);
     }
     caption(Advanced,open?L"收起高级设置":L"展开高级设置");
@@ -582,7 +587,7 @@ void advancedLayout(bool open){
         return;
     }
     bool options=open&&!diagnostic;
-    SetWindowPos(h(SaveState),nullptr,px(options?415:517),px(options?650:507),px(options?115:124),px(25),SWP_NOZORDER|SWP_NOACTIVATE);
+    SetWindowPos(h(SaveState),nullptr,px(options?415:517),px(options?684:541),px(options?115:124),px(25),SWP_NOZORDER|SWP_NOACTIVATE);
     RECT rect{0,0,px(panelWidth),px(contentHeight())},pos{};
     AdjustWindowRectExForDpi(&rect,WS_POPUP|WS_CLIPCHILDREN,FALSE,WS_EX_TOOLWINDOW,dpi);
     GetWindowRect(wnd,&pos);int height=rect.bottom-rect.top;
