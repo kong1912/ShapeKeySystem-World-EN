@@ -52,6 +52,7 @@ void arrangeControls(){
     place(ApplyTemplate,buttonX,37,111,25);
     arrangeTabs(a.width);
     place(LiveMode,cut-80,109,74,21);
+    place(NameMode,x+85,108,82,22);
     place(Description,right-120,109,120,21);
     place(Search,x+72,137,right-156-x-72,19);
     SendMessageW(h(Search),EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(px(4),px(3)));

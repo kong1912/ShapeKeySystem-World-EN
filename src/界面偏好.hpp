@@ -18,14 +18,15 @@ class Appearance {
     unsigned long long processed=defaults;
     static std::string encode(unsigned bits){
         return std::string("[Appearance]\r\nPanel=")+(bits&panelBit?"Dark":"Light")+
-               "\r\nMirror="+(bits&mirrorBit?"Dark":"Light")+"\r\n";
+               "\r\nMirror="+(bits&mirrorBit?"Dark":"Light")+"\r\n"+
+               ((bits&12)==4?"KeyNames=Raw\r\n":(bits&12)==8?"KeyNames=Both\r\n":"");
     }
     static bool decode(const std::string& s,unsigned& result){
         std::string clean;
         for(char c:s)if(c!='\r')clean+=c;
         if(clean.starts_with("\xEF\xBB\xBF"))clean.erase(0,3);
         if(!clean.ends_with('\n'))clean+='\n';
-        for(unsigned mask=0;mask<4;mask++){
+        for(unsigned mask=0;mask<12;mask++){
             auto a=encode(mask);
             a.erase(std::remove(a.begin(),a.end(),'\r'),a.end());
             if(a==clean){result=mask;return true;}
@@ -83,14 +84,19 @@ public:
         if(bool(old&bit)==!light&&!unsaved())return false;
         // Only one UI thread produces changes. A fresh revision also permits a
         // retry on the same selection after a failed write.
-        intent=((old+4)&~static_cast<unsigned long long>(bit))|(light?0u:bit);
+        intent=((old+16)&~static_cast<unsigned long long>(bit))|(light?0u:bit);
         return true;
+    }
+    int keyNames()const noexcept{return int(intent.load()>>2)&3;}
+    void cycleNames() noexcept{
+        auto old=intent.load();
+        intent=((old+16)&~12ull)|(((old>>2&3)+1)%3<<2);
     }
     void process() noexcept {
         auto v=intent.load();
         if(v==processed)return;
         bool ok=false;
-        try{ok=write(unsigned(v&3));}catch(...){}
+        try{ok=write(unsigned(v&15));}catch(...){}
         failed=ok?0:v;processed=v;
     }
 };

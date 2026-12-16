@@ -3,6 +3,7 @@
 #include <commctrl.h>
 #include <commdlg.h>
 #include "面板外观.hpp"
+#include "键名提示.hpp"
 #pragma comment(lib,"comdlg32.lib")
 
 namespace sks::combo::studio {
@@ -47,7 +48,7 @@ enum Id {
     Config,Load,Select,Groups,Options,Scale,Choose,Off,Return,Title,GroupName,OptionName,
     New,AddGroup,AddOption,AddKey,Merge,Alias,Note,Label,Doc,Preview,Stop,Undo,Redo,
     Save,Import,Export,Info,StartRec,Signal,Map,Min,Max,Rule,Poke,Inputs,CaptureAll,Diagnostic,ActorLabel,PresetLabel,PageTitle,FilterLabel,Text1,Text2,Text3,Text4,Hint,FileTitle,
-    ExtraRule,Track,Gain,Bias,Smooth,Duration,Curve,Loop,Scope,Priority,Rebind,Combine,AutoMap,CaptureInfo,RecordInfo,EndId=RecordInfo
+    ExtraRule,Track,Gain,Bias,Smooth,Duration,Curve,Loop,Scope,Priority,Rebind,Combine,AutoMap,CaptureInfo,RecordInfo,NameMode,Speech,Meal,EndId=Meal
 };
 struct Memory {W text,group,option,title;bool dirty{};};
 struct View:std::enable_shared_from_this<View> {
@@ -55,6 +56,19 @@ struct View:std::enable_shared_from_this<View> {
     HWND w{};HFONT font{};HBRUSH bg{};int dpi=96;
     std::vector<WSK_Actor> actors;std::vector<WSK_Key> keys;std::vector<WSK_Entry> entries;
     std::vector<U> visible;
+    std::vector<labels::Title> titles;
+    std::shared_ptr<const labels::Bank> bank;
+    labels::Tooltip tooltip;
+    int displayMode=-1;
+    void updateTitles(){
+        bank=labels::shared.load();titles.clear();titles.reserve(keys.size());
+        for(auto& k:keys){
+            auto& title=titles.emplace_back(bank->describe(k.name));
+            if(!(k.flags&WSK_TRANSLATED))title.alias=wide(k.alias);
+            title.note=wide(k.note);
+        }
+        labels::distinguish(titles);
+    }
     std::vector<S> sources;
     WSK_Target target{};
     bool ready=false,dirty=false;
@@ -100,10 +114,11 @@ struct View:std::enable_shared_from_this<View> {
         for(auto p:{L"本机与选档",L"队友",L"全部 NPC",L"演出角色",L"所有角色"})add(Scope,p);
         add(Loop,L"播放后保持");add(Loop,L"循环往返");add(Combine,L"同时满足");add(Combine,L"任一满足");
         for(int i:{Curve,Loop,Scope,Combine})msg(i,CB_SETCURSEL,i==Curve||i==Loop?1:0);
-        btn(Refresh,L"刷新");btn(Scan,L"重扫");btn(Select,L"切换");btn(Load,L"读入草稿");
+        btn(Speech,L"说话示例");btn(Meal,L"进食示例");
+        tooltip.attach(w,h(List));btn(NameMode,L"中文");btn(Refresh,L"刷新");btn(Scan,L"重扫");btn(Select,L"切换");btn(Load,L"读入草稿");
         btn(Take,L"收回所有来源");btn(Apply,L"设定");btn(Initial,L"初始值");btn(Follow,L"恢复跟随");btn(All,L"清除试调");
         btn(Label,L"加入别名与备注");btn(Map,L"添加映射");btn(Rule,L"新建规则");btn(ExtraRule,L"追加条件");
-        btn(StartRec,L"录制选中键");btn(Poke,L"按住互动");btn(Track,L"生成轨道");btn(AutoMap,L"匹配同名键");
+        btn(StartRec,L"录制选中键");btn(Poke,L"按住互动");btn(Track,L"生成轨道");btn(AutoMap,L"自动匹配");
         btn(Choose,L"应用");btn(Off,L"关闭组");btn(Return,L"归还");
         btn(New,L"新建");btn(AddGroup,L"追加键组");btn(AddOption,L"追加选项");btn(AddKey,L"加入当前键");btn(CaptureAll,L"加入已试调键");
         btn(Preview,L"预览草稿");btn(Stop,L"停止");btn(Undo,L"撤销");btn(Redo,L"重做");btn(Import,L"导入文件");btn(Export,L"导出文件");
@@ -119,29 +134,31 @@ struct View:std::enable_shared_from_this<View> {
     }
     static W part(U index){static const wchar_t* parts[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部"};return parts[index];}
     WSK_Key* selected(){
-        U i=U(msg(List,LB_GETCURSEL));return i<visible.size()?&keys[visible[i]]:nullptr;
+        U i=U(msg(List,LB_GETCURSEL));return i<visible.size()&&!(keys[visible[i]].flags&WSK_SEPARATOR)?&keys[visible[i]]:nullptr;
     }
     void selectKey(){
         auto k=selected();if(!k){set(Detail,L"");set(Live,L"");return;}
         set(Detail,part(k->part)+L"  #"+std::to_wstring(k->mesh)+L"  "+wide(k->material)+L"  "+wide(k->note));
-        set(Alias,wide(k->alias));set(Note,wide(k->note));
+        set(Alias,k->flags&WSK_TRANSLATED?L"":wide(k->alias));set(Note,wide(k->note));
         set(Precise,wide(number(k->current)));
         float norm=k->high>k->low?std::clamp((k->current-k->low)/(k->high-k->low),0.f,1.f):0;
         msg(Weight,TBM_SETPOS,1,int(norm*1000));
     }
     void filter(){
+        displayMode=skin::appearance.keyNames();set(NameMode,labels::formatMode(displayMode));
         bool shown=(GetWindowLongW(h(List),GWL_STYLE)&WS_VISIBLE)!=0;
-        W q=value(Filter);CharLowerBuffW(q.data(),DWORD(q.size()));
+        W q=labels::searchText(value(Filter));
         if(shown)msg(List,WM_SETREDRAW,FALSE);
         msg(List,LB_RESETCONTENT);visible.clear();
         for(U i=0;i<keys.size();++i){
-            auto& k=keys[i];W str=part(k.part)+L" · "+wide(k.category)+L"  "+wide(*k.alias?k.alias:k.name);
+            auto& k=keys[i];W str=part(k.part)+L" · "+wide(k.category)+L"  "+titles[i].search();
             if(*k.alias)str+=L"  /  "+wide(k.name);
             str+=L"    "+wide(k.material)+L"   #"+std::to_wstring(k.mesh)+L"  "+wide(k.path)+L"  "+wide(k.note);
-            if(!q.empty()){auto test=str;CharLowerBuffW(test.data(),DWORD(test.size()));if(test.find(q)==W::npos)continue;}
+            if(!q.empty()&&labels::searchText(str).find(q)==W::npos)continue;
             msg(List,LB_ADDSTRING,0,(LPARAM)str.c_str());visible.push_back(i);
         }
-        msg(List,LB_SETCURSEL,0);if(shown)msg(List,WM_SETREDRAW,TRUE);InvalidateRect(h(List),nullptr,TRUE);selectKey();
+        for(U i=0;i<visible.size();++i)if(!(keys[visible[i]].flags&WSK_SEPARATOR)){msg(List,LB_SETCURSEL,i);break;}
+        if(shown)msg(List,WM_SETREDRAW,TRUE);InvalidateRect(h(List),nullptr,TRUE);selectKey();
     }
     void options(){
         msg(Options,CB_RESETCONTENT);
@@ -171,7 +188,7 @@ struct View:std::enable_shared_from_this<View> {
             int n=list<WSK_Key>(target,nullptr,0);if(n>0){keys.resize(n);if(list(target,keys.data(),n)!=n)keys.clear();}
             int m=list<WSK_Entry>(target,nullptr,0);if(m>0){entries.resize(m);if(list(target,entries.data(),m)!=m)entries.clear();}
         }
-        filter();
+        updateTitles();filter();
         if(preserve)for(U i=0;i<visible.size();++i)if(keys[visible[i]].id==preserve){msg(List,LB_SETCURSEL,i);selectKey();break;}
         if(target.id&&!preferredKey.empty()&&actors[cur].kind<=WSK_PREVIEW){
             for(U i=0;i<visible.size();++i){
@@ -195,6 +212,8 @@ struct View:std::enable_shared_from_this<View> {
         options();
     }
     void refresh(){
+        std::error_code ec;
+        sampleFiles=fs::is_directory(service().dir.parent_path()/L"builtin/animations",ec);
         seen=apiRevision();int n=enumerate(nullptr,0);actors.resize(std::max(0,n));
         if(n>0&&enumerate(actors.data(),n)!=n){seen=0;return;}
         msg(Who,CB_RESETCONTENT);int sel=-1;
@@ -207,7 +226,8 @@ struct View:std::enable_shared_from_this<View> {
         if(sel<0){if(target.id)waitingForChoice=true;recordKey=0;set(StartRec,L"录制选中键");}
         msg(Who,CB_SETCURSEL,sel);loadActor();
         auto& db=service();std::lock_guard guard(db.lock);
-        if(!db.error.empty())status(L"预设加载失败，保留原有内容  ·  "+wide(db.error));
+        if(labels::failed)status(L"译名文件读取失败，继续使用之前的词库");
+        else if(!db.error.empty())status(L"预设加载失败，保留原有内容  ·  "+wide(db.error));
     }
     float numeric(int id){
         auto val=value(id);wchar_t* end{};auto x=wcstof(val.c_str(),&end);
@@ -288,7 +308,7 @@ struct View:std::enable_shared_from_this<View> {
     }
     void timer(){
         if(suspended)return;
-        if(apiRevision()!=seen&&GetCapture()!=h(Weight)&&GetCapture()!=h(Inputs))refresh();
+        if((apiRevision()!=seen||bank!=labels::shared.load()||displayMode!=skin::appearance.keyNames())&&GetCapture()!=h(Weight)&&GetCapture()!=h(Inputs))refresh();
         if(!target.id)return;
         keep(player,target,2000,false);
         if(auto k=selected();k&&getKey(target,k->id,k)>=0){
@@ -324,12 +344,16 @@ struct View:std::enable_shared_from_this<View> {
         auto k=selected();
         WSK_Edit e{};e.enterMs=180;e.exitMs=180;e.curve=1;
         switch(id){
+        case Speech:case Meal:sampleAnimation(id);break;
         case Track:makeTrack();break;
         case AutoMap:mapping(true);break;
         case Rebind:rebind();break;
         case ExtraRule:makeCondition(true);break;
         case Refresh:refresh();break;
-        case Scan:rescan();status(L"已申请重扫，装备代次将更新");break;
+        case NameMode:
+            skin::appearance.cycleNames();displayMode=skin::appearance.keyNames();
+            set(NameMode,labels::formatMode(displayMode));layout(page,dpi);InvalidateRect(h(List),nullptr,TRUE);break;
+        case Scan:labels::reload=true;rescan();status(L"已申请重扫，装备代次将更新");break;
         case Apply:adjust(numeric(Precise));break;
         case Initial:if(k)adjust(k->initial);break;
         case Follow:if(k){e.op=WSK_VALUE;e.release=1;e.key=k->id;send(e);}break;
@@ -419,6 +443,9 @@ inline LRESULT CALLBACK handle(HWND hwnd,UINT m,WPARAM a,LPARAM b){
         case WM_PRINTCLIENT:v->paint(HDC(a));return 0;
         case WM_PAINT:{PAINTSTRUCT ps{};auto dc=BeginPaint(hwnd,&ps);v->paint(dc);EndPaint(hwnd,&ps);return 0;}
         case WM_COMMAND:v->command(LOWORD(a),HIWORD(a));return 0;
+        case WM_NOTIFY:
+            if(v->tooltip.notify(b,v->h(List),[&](size_t i){return i<v->visible.size()?v->titles[v->visible[i]].hint():L"";}))return 0;
+            break;
         case WM_TIMER:v->timer();return 0;
         case WM_HSCROLL:
             if((HWND)b==v->h(Weight)){

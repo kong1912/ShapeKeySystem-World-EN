@@ -1,8 +1,10 @@
 // Each page reuses the same actor, key picker and draft. Only visible controls
 // participate in tab navigation. Minimum client area is 622 x 337 logical units.
 int page=0;
-bool light=true,suspended=false;
+bool light=true,suspended=false,sampleFiles=false;
 HFONT heading{};
+int channelMode=-1;
+std::shared_ptr<const labels::Bank> channelBank;
 int savedSignal[8]{0,0,0,9,0,2,0,0};
 enum Page {Sculpt=1,GroupPage,Rules,Animation,Drivers,Mocap,Files};
 void freeUi(){
@@ -33,19 +35,21 @@ void style(int scale){
 static bool isBox(int i){return i==Who||i==Config||i==Groups||i==Options||i==Signal||i==Curve||i==Scope||i==Loop||i==Combine;}
 void layout(int next,int scale){
     using namespace skin;
-    if(page!=next){
+    auto mode=appearance.keyNames();auto table=labels::shared.load();
+    if(page!=next||channelMode!=mode||channelBank!=table){
+        channelMode=mode;channelBank=table;
         if(touched)touch(false);
         if(index(Signal)>=0)savedSignal[page]=index(Signal);
         page=next;
         if(page==Mocap||page==Drivers||page==Rules){
             msg(Signal,CB_RESETCONTENT);
             if(page==Mocap){
-                for(auto& n:Capture::names())add(Signal,wide(n.substr(3)));
+                for(auto& n:Capture::names())add(Signal,table->describe(n.substr(3)).display(mode));
             }else{
                 const wchar_t* names[]={L"底层权重",L"周期眨眼",L"呼吸",L"血量百分比",L"受伤",L"治疗",L"动作编号",L"动作帧",L"战斗状态",L"按住互动",L"外部面捕",L"原生脸可用",L"选档预览"};
                 for(auto label:names)add(Signal,label);
                 for(auto& spec:signalSpecs)add(Signal,spec.label);
-                for(auto& n:Capture::names())add(Signal,wide(n));
+                for(auto& n:Capture::names())add(Signal,L"面捕 · "+table->describe(n.substr(3)).display(mode));
             }
             msg(Signal,CB_SETCURSEL,savedSignal[page]);
             set(Diagnostic,L"等待输入…");
@@ -74,7 +78,7 @@ void layout(int next,int scale){
     title(PresetLabel,L"预设",gap+10,9,30);place(Config,gap+44,9,right-gap-156);
     place(Select,right-106,9,56);place(Scan,right-44,9,44);
     if(page!=Files){
-        title(FilterLabel,L"找键",left,49,31);place(Filter,left+34,49,l-34);
+        title(FilterLabel,L"找键",left,49,31);place(Filter,left+34,49,l-109);place(NameMode,left+l-69,49,69);
         place(List,left,80,l,height-242);
         place(Detail,left,height-161,l,22);place(Live,left,height-138,l);
         place(Weight,left,height-111,l-73);place(Precise,left+l-67,height-111,67);
@@ -110,8 +114,9 @@ void layout(int next,int scale){
             labelRow(Text1,L"时长 ms",80,Duration);
             labelRow(Text2,L"变化曲线",111,Curve);
             labelRow(Text3,L"播放方式",142,Loop);
-            row(x,177,n,{Track,StartRec});
-            title(Hint,L"动画从模型初值到左侧数值。录制时可拖动滑块。",x,212,n);
+            row(x,177,n,{Track,StartRec,Import});
+            if(sampleFiles)row(x,209,n,{Speech,Meal});
+            else title(Hint,L"可导入 .wsk 动画，或拖动滑块录制选中键。",x,212,n);
             place(RecordInfo,x,243,n);
         }else{
             labelRow(Text1,page==Mocap?L"面捕通道":L"输入信号",80,Signal);place(Diagnostic,x,108,n);
@@ -119,7 +124,7 @@ void layout(int next,int scale){
             row(x,163,n,{Gain,Bias,Smooth});
             if(page==Drivers)row(x,199,n,{Map,Poke});
             else row(x,199,n,{Map,AutoMap});
-            title(Hint,page==Drivers?L"映射到左侧键。按住互动会向 in.touch 发送 1。":L"预览时读取本机 mocap/live.json，需要外部面捕桥。",x,233,n);
+            title(Hint,page==Drivers?L"映射到左侧键。按住互动会向 in.touch 发送 1。":L"自动匹配同名键与角色方案。预览需面捕桥。",x,233,n);
             if(page==Mocap)place(CaptureInfo,x,259,n);
         }
     }else{
@@ -181,9 +186,13 @@ void draw(const DRAWITEMSTRUCT& d){
         fill(d.hDC,r,chosen?c.active:c.field);
         if(d.itemID>=visible.size())return;
         auto& k=keys.at(visible[d.itemID]);
+        auto& title=titles.at(visible[d.itemID]);
+        if(!title.divider.empty()){
+            fill(d.hDC,r,c.card);type(d.hDC,r,title.display(displayMode),font,c.brass,DT_CENTER);return;
+        }
         if(chosen)fill(d.hDC,{r.left,r.top,r.left+px(3),r.bottom},c.brass);
         RECT name=r;name.left+=px(8);name.right-=px(55);
-        type(d.hDC,name,wide(*k.alias?k.alias:k.name),font,chosen?c.brass:c.ink);
+        type(d.hDC,name,(title.section.empty()?L"":title.section+L" · ")+title.display(displayMode),font,chosen?c.brass:c.ink);
         RECT tag=r;tag.left=tag.right-px(54);tag.right-=px(6);
         type(d.hDC,tag,part(k.part)+L" "+std::to_wstring(k.mesh),font,c.muted,DT_RIGHT);
         line(d.hDC,r.left,r.bottom-1,r.right,r.bottom-1,c.rule);

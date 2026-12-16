@@ -4,6 +4,11 @@
 #include "面板方案.hpp"
 #include "平台接入.hpp"
 #include "NPC身份.hpp"
+#include "面捕转接.hpp"
+#include <roapi.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Data.Json.h>
+#include "键名资源.inc"
 #include <iostream>
 #include <map>
 
@@ -109,6 +114,39 @@ void cinematicTest() {
     std::cout << "PASS cinematic NPC identity, owner and lifetime\n";
 }
 
+void namesTest(const fs::path& output) {
+    winrt::init_apartment();
+    labels::moduleHandle=GetModuleHandleW(nullptr);
+    auto folder=output/(L"names-"+std::to_wstring(GetTickCount64()));
+    check(labels::loadTables(folder),"embedded names");
+    auto bank=labels::shared.load();
+    check(bank->builtin.size()>=4853,"dictionary entries");
+    auto blink=bank->describe("node.Eye_Left_Blink_LOD1");
+    check(blink.zh==L"左眼：闭眼"&&blink.raw==L"node.Eye_Left_Blink_LOD1","alias");
+    check(bank->describe("ｳｨﾝｸ２右").zh==L"右眼：wink2","width");
+    check(bank->describe("=====EYE=====").display(0)==L"眼部","divider");
+    check(bank->describe("unlisted_3").display(0)==L"unlisted_3","unknown");
+    check(blink.display(1)==blink.raw&&blink.display(2).find(blink.raw)!=std::wstring::npos,"raw mode");
+    check(blink.display(0,L"自定义")==L"自定义"&&labels::searchText(blink.search()).find(L"左眼闭眼")!=std::wstring::npos,"search");
+    fs::create_directories(folder/"mods/names");fs::create_directories(folder/"user/names");
+    std::ofstream(folder/"mods/names/a.json")<<R"({"labels":{"eye_close_L":"作者"}})";
+    auto user=folder/"user/names/user.json";
+    std::ofstream(user)<<R"({"schema":"sks.names/1","labels":{"eye_close_L":"玩家"}})";
+    check(labels::loadTables(folder)&&labels::shared.load()->describe("eye_close_L").zh==L"玩家","override");
+    std::ofstream(user)<<"{";
+    check(!labels::loadTables(folder)&&labels::shared.load()->describe("eye_close_L").zh==L"玩家","partial file");
+    combo::Capture::Weights coeff{};
+    const auto& names=combo::Capture::names();
+    auto channel=std::find(names.begin(),names.end(),"in.eyeBlinkLeft");
+    check(names.size()==52&&channel!=names.end(),"52 inputs");
+    coeff[channel-names.begin()]=.83f;
+    auto preset=combo::parse("WSK1 t local * 0\ncapture\ngroup g a 1 0 0 0\noption a\nmap -1 * * eye_close_L rig.shinano 1 0 0\n");
+    combo::CameraPose camera(coeff);
+    check(camera.resolve(preset.groups[0].options[0].keys[0].cameraSlot)==.83f,"phone left");
+    check(camera.resolve(catalog::lookup("shinano","eye_close_R"))==0.f,"phone right");
+    check(!camera.resolve(catalog::lookup("shinano","eye_halfclose_R")),"missing phone signal");
+    std::cout<<"PASS embedded translations, alias, name overrides, partial file and capture rig\n";
+}
 void shortcutTest() {
     namespace ui=platform;
     MSG msg{};
@@ -294,7 +332,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        shortcutTest(); cinematicTest(); modelTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
+        namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;
     } catch (const std::exception& e) {

@@ -93,15 +93,67 @@ void makeTrack(){
     if(loop)line+=" "+std::to_string(duration)+" "+number(k->initial);
     appendAction(line+"\n");
 }
+void sampleAnimation(int id){
+    if(index(Who)<0||actors.at(index(Who)).kind>WSK_PREVIEW){
+        status(L"动画示例供本机和选档角色预览");return;
+    }
+    std::vector<std::string_view> raw;
+    for(auto& k:keys)if(!(k.flags&(WSK_SEPARATOR|WSK_ABSOLUTE)))raw.emplace_back(k.name);
+    auto matches=catalog::matchNames(raw);
+    int rig=catalog::suggested(matches);
+    if(rig<0){status(L"未识别到角色方案，请导入适合该模型的动画文件");return;}
+    auto dir=service().dir.parent_path()/L"builtin/animations"/catalog::templates[rig].id;
+    auto path=dir/(id==Speech?L"Speak.wsk":L"CampMeals.wsk");
+    if(!fs::is_regular_file(path)){status(L"此方案未安装对应示例，仍可导入 .wsk 动画");return;}
+    auto sample=parse(loadText(path));
+    check(sample.scope=="local"&&!sample.priority&&!sample.capture&&sample.groups.size()==1&&
+        sample.groups[0].options.size()==1,"invalid sample");
+    S text="WSK1 "+quote(sample.name)+" local * 0\ngroup 动画 播放 1 100 160 1\noption 播放\n";
+    auto& tracks=sample.groups[0].options[0].keys;
+    size_t mapped=0;
+    for(auto& [name,slot]:matches[rig].keys){
+        auto original=std::string_view(catalog::rules[slot].name);
+        auto it=std::find_if(tracks.begin(),tracks.end(),[&](auto& t){return t.key==original;});
+        if(it==tracks.end()||it->frames.empty())continue;
+        text+="track -1 * * "+quote(name)+" 0 0";
+        for(auto [ms,weight]:it->frames)text+=" "+std::to_string(ms)+" "+number(weight);
+        text+="\n";++mapped;
+        check(text.size()<=1024*1024,"sample too large");
+    }
+    if(!mapped){status(L"当前模型没有示例中的动画键");return;}
+    parse(text);doc(text);syncHeader();
+    status(wide(sample.name)+L"  ·  "+std::to_wstring(mapped)+L" 条轨道已放入草稿，点预览播放");
+}
 void mapping(bool all){
     S rows,params=" "+number(numeric(Gain))+" "+number(numeric(Bias))+" "+number(numeric(Smooth))+"\n";
     if(all){
-        for(auto& s:Capture::names()){
-            auto name=s.substr(3);
-            if(std::any_of(keys.begin(),keys.end(),[&](auto& k){return name==k.name;}))
-                rows+="map -1 * * "+quote(name)+" "+s+params;
+        if(index(Who)<0||actors.at(index(Who)).kind>WSK_PREVIEW){
+            status(L"手机面捕只连接本机或选档角色");return;
         }
-        if(rows.empty()){status(L"没有同名 ARKit 键，请逐项选择通道和目标键");return;}
+        std::vector<std::string_view> raw;
+        for(auto& k:keys)if(!(k.flags&(WSK_SEPARATOR|WSK_ABSOLUTE)))raw.emplace_back(k.name);
+        auto matches=catalog::matchNames(raw);
+        std::set<S> mapped;
+        // Retain original mesh spellings in selectors, including aliases and LOD.
+        const auto& channels=Capture::names();
+        int ar=catalog::templateIndex("arkit");
+        if(ar>=0)for(auto& [key,slot]:matches[ar].keys){
+            S input="in."+S(catalog::rules[slot].name);
+            if(std::find(channels.begin(),channels.end(),input)!=channels.end()&&mapped.emplace(key).second)
+                rows+="map -1 * * "+quote(key)+" "+input+params;
+        }
+        int best=catalog::suggested(matches);
+        if(best>=0){
+            CameraPose valid(Capture::Weights{});
+            for(auto& [key,slot]:matches[best].keys){
+                if(valid.resolve(slot)&&mapped.emplace(key).second)
+                    rows+="map -1 * * "+quote(key)+" rig."+catalog::templates[best].id+params;
+            }
+        }
+        if(rows.empty()){status(L"未识别到可用的角色方案或面捕键，请逐项添加映射");return;}
+        appendAction(rows,true);
+        status(L"已匹配 "+std::to_wstring(mapped.size())+L" 个面捕键，点预览连接本机面捕桥");
+        return;
     }else rows="map "+selector()+" "+inputName()+params;
     appendAction(rows,page==Mocap);
 }

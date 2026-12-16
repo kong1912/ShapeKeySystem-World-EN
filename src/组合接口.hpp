@@ -53,22 +53,43 @@ inline int enumerate(WSK_Actor* items,U cap)noexcept{
         U i=0;for(auto& [_,a]:r.actors){if(i<cap)items[i]=a.actor;++i;}return int(i);
     });
 }
+// Supply display metadata only in the caller's copy. IDs and matching stay raw.
+inline void describeKey(WSK_Key& out,const labels::Bank& bank){
+    if(!labels::header(out.name).empty())out.flags|=WSK_SEPARATOR;
+    if(out.alias[0]&&out.category[0])return;
+    auto info=bank.describe(out.name);
+    if(!out.alias[0]&&!info.zh.empty()){
+        put(out.alias,labels::utf(info.zh));
+        if(out.alias[0])out.flags|=WSK_TRANSLATED;
+    }
+    if(!out.category[0])put(out.category,labels::utf(info.category));
+}
 template<class V> inline int list(WSK_Target t,V* items,U cap)noexcept{
-    return locked([&](Registry& r)->int{
+    int result=locked([&](Registry& r)->int{
         if(!items&&cap)return WSK_INVALID;
         auto a=r.lookup(t);if(!a)return WSK_STALE;
         auto& rows=[&]()->auto&{if constexpr(std::is_same_v<V,WSK_Key>)return a->keys;else return a->entries;}();
         if(cap&&!rows.empty())std::copy_n(rows.data(),std::min(size_t(cap),rows.size()),items);
         return int(rows.size());
     });
+    if constexpr(std::is_same_v<V,WSK_Key>){
+        if(result>0&&items)try{
+            auto bank=labels::shared.load();
+            for(U i=0;i<std::min(U(result),cap);++i)describeKey(items[i],*bank);
+        }catch(...){return WSK_ERROR;}
+    }
+    return result;
 }
 inline int getKey(WSK_Target t,U key,WSK_Key* out)noexcept{
-    return locked([&](Registry& r)->int{
+    bool found=false;
+    int result=locked([&](Registry& r)->int{
         auto a=r.lookup(t);if(!a)return WSK_STALE;
         if(!key||key>a->keys.size())return WSK_NOT_FOUND;
         if(!out)return WSK_INVALID;
-        *out=a->keys[key-1];return out->status;
+        *out=a->keys[key-1];found=true;return out->status;
     });
+    if(found)try{describeKey(*out,*labels::shared.load());}catch(...){return WSK_ERROR;}
+    return result;
 }
 inline bool isOwner(const S& owner){return !owner.empty()&&utf8(owner)&&!owner.starts_with('@');}
 inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& result,T now){

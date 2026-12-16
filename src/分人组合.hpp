@@ -1,5 +1,5 @@
 #pragma once
-#include "面捕输入.hpp"
+#include "面捕转接.hpp"
 
 namespace sks::combo {
 // Published snapshots contain no game-owned references. The worker alone resolves
@@ -221,8 +221,10 @@ struct Snapshot {
         hp=health;
         plan.clear();inputs.clear();entries.clear();lastTick=now;
         paused=input.mode=="off";
+        std::optional<CameraPose> phone;
         if(camera&&loaded&&loaded->capture&&camera->until>now&&camera->target==actor.target.id&&
            actor.kind<=WSK_PREVIEW&&Capture::names().size()==52){
+            phone.emplace(camera->weights);
             for(U i=0;i<52;i++)inputs[Capture::names()[i]]=camera->weights[i];
         }
         for(auto& [a,owners]:leases)if(a.op==WSK_INPUT)
@@ -284,7 +286,7 @@ struct Snapshot {
                         float value=c->amount;
                         if(!c->frames.empty())value=track(*c,std::max(sampledAt,state.since)-state.since);
                         if(!c->signal.empty()&&c->signal!="base"){
-                            auto x=read(c->signal,c->native);
+                            auto x=c->cameraSlot<0?read(c->signal,c->native):phone?phone->resolve(c->cameraSlot):std::nullopt;
                             if(!x){++e.missing;--e.matched;e.status=e.matched?WSK_PARTIAL:WSK_UNAVAILABLE;continue;}
                             value=(c->native>=0?sampledSignals[c->native]:*x)*c->amount+c->bias;
                         }

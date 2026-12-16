@@ -12,6 +12,7 @@
 *.txt text eol=lf
 *.png binary
 # Preserve the checked source and license bytes from upstream.
+assets/labels.json -text
 third_party/** -text
 licenses/** -text
 **/WorldShapeKeys/licenses/* -text

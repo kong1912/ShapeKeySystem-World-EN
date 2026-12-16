@@ -70,7 +70,7 @@ void showTab(int id){
     activeTab=id;
     if(id==TabFace){
         tools->suspend();ShowWindow(tools->w,SW_HIDE);
-        homeControls(true);diagnostic=wasDiagnostic;advancedLayout(wasExpanded);
+        homeControls(true);fillKeys();diagnostic=wasDiagnostic;advancedLayout(wasExpanded);
         showKey(true);refreshStatus();
     }else{
         layoutTools();ShowWindow(tools->w,SW_SHOWNA);

@@ -228,6 +228,12 @@ bool drawItem(const DRAWITEMSTRUCT& d){
     }else fill(dc,r,tone.field);
     if(d.itemID>=filtered.size())return true;
     auto ix=filtered[d.itemID];auto& row=outfit->rows[ix.row];auto& k=row.mesh->keys[ix.key];
+    auto& title=titleAt(ix);
+    if(ix.section||!title.divider.empty()){
+        fill(dc,r,tone.card);
+        type(dc,r,ix.section?title.section:title.display(titleMode),smallFont,tone.brass,DT_CENTER);
+        return true;
+    }
     int channel=rowBinding(&row,k.name);
     if(channel==-2)channel=baseBinding(k.name);
     auto settings=settingsFor(&row);
@@ -238,7 +244,7 @@ bool drawItem(const DRAWITEMSTRUCT& d){
     if(chosen&&!light){RECT bar=r;bar.right=bar.left+px(2);fill(dc,bar,tone.brass);}
     if(chosen){RECT mark=r;mark.left+=px(5);type(dc,mark,L"◆",smallFont,light?tone.field:tone.brass);}
     auto target=r;target.left+=px(17);target.right-=px(56);
-    auto name=wide(k.name);if(outfit->rows.size()>1)name+=L"   ["+rowLabel(row)+L"]";
+    auto name=title.display(titleMode);if(outfit->rows.size()>1)name+=L"   ["+rowLabel(row)+L"]";
     type(dc,target,name,keyFont,chosen?(light?tone.field:tone.brass):tone.ink);
     target=r;target.left=target.right-px(62);target.right-=px(chosen&&light?14:8);
     type(dc,target,manual?L"✎ 手动":channel>=0?L"∞ 绑定":k.mute?L"− 静音":L"",smallFont,marker,DT_RIGHT);

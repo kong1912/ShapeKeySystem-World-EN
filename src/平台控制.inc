@@ -17,6 +17,8 @@ bool setupPanel(skin::Portrait& art){
     if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                            reinterpret_cast<LPCWSTR>(&canvasProcedure),&module))return false;
     skin::appearance.load(data->file.parent_path());
+    labels::moduleHandle=module;
+    labels::loadTables(data->file.parent_path());
     for(int i=0;i<2;++i){
         const auto& c=skin::colors(i!=0);
         surfaces[i]={CreateSolidBrush(c.header),CreateSolidBrush(c.bg),CreateSolidBrush(c.card),CreateSolidBrush(c.field)};
@@ -53,6 +55,7 @@ struct PanelWorker {
     }
     void tick(uint64_t now){
         skin::appearance.process();saves.process();
+        if(labels::reload.exchange(false))labels::loadTables(data->file.parent_path());
         if(popup&&!IsWindow(popup))popup=nullptr;
         if(registration.needsPoll(now)&&(!popup||!IsWindowVisible(popup))){
             auto api=WphFindApiV1();
@@ -87,6 +90,8 @@ struct PanelWorker {
     }
 };
 void panelLoop(){
+    HRESULT apt=RoInitialize(RO_INIT_SINGLETHREADED);
+    struct Apartment {HRESULT hr;~Apartment(){if(SUCCEEDED(hr))RoUninitialize();}} apartment{apt};
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     while(!game){
         HWND found=FindWindowW(nullptr,L"MONSTER HUNTER: WORLD(421810)");

@@ -18,6 +18,10 @@ World ShapeKeySystem · ShapeKeySystem-World
 
 SafetyHook 使用发行版合并源码，Zydis 采用 4.1.0 合并源码。下载地址、提交号与文件摘要保存在仓库的 `third_party/SafetyHook/dependency-lock.json`。Hub 只使用 SDK 头文件，不附带平台程序。
 
+## 中文译名库
+
+[Dimcirui / ShapeKeySystem 的 labels.json](https://github.com/Dimcirui/ShapeKeySystem/blob/6fdef5b64a10440d44c252b371f9c9344ded4588/reframework/data/ShapeKeySystem/builtin/labels.json) 由谛听（Dimcirui）及该项目贡献者提供。经原作者同意，《世界》版复用原表，保存在仓库的 `assets/labels.json`，构建时嵌入 DLL。该数据保留原权利归属，不适用本项目的 MIT 许可。本次授权仅用于这里的中文译名库，仓库和公开安装包不附带上游面捕脚本或动画录制文件。
+
 ## 表情方案和兼容设计
 
 - 感谢 [Dimcirui / ShapeKeySystem](https://github.com/Dimcirui/ShapeKeySystem) 的谛听（Dimcirui）、MK（MonkeySama）、Funnyguysmz、Kevin、Motoka、Moon。角色键名、别名与表情映射参考该项目的[角色方案](https://github.com/Dimcirui/ShapeKeySystem/tree/6fdef5b64a10440d44c252b371f9c9344ded4588/reframework/data/ShapeKeySystem/builtin)。世界版将适配关系整理为本地映射表，基于 MT Framework 的实际关节与姿态驱动。未附带 REFramework、上游 Lua 插件或角色模型。

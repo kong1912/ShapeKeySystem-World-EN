@@ -1,6 +1,7 @@
 #pragma once
 #include "../sdk/WorldShapeKeys.h"
 #include "面板方案.hpp"
+#include "键名库.hpp"
 #include <atomic>
 #include <sstream>
 #include <unordered_map>
@@ -43,7 +44,7 @@ struct Channel {
     int part=-1;
     S path,signature,key,signal;
     float amount=0,bias=0,smooth=0;
-    int native=-1;
+    int native=-1,cameraSlot=-1;
     U period=0,curve=0;
     std::vector<std::pair<U,float>> frames;
 };
@@ -108,7 +109,16 @@ inline Preset parse(const S& bytes){
                 auto& c=o->keys.emplace_back();c.part=integer(-1,4);c.path=canonical(word(256));c.signature=word(192);c.key=word();
                 if(type=="key")c.amount=num(-1e8f,1e8f);
                 if(type=="map"){
-                    c.signal=word();c.native=nativeIndex(c.signal);check(validInput(c.signal),"unknown input");
+                    c.signal=word();c.native=nativeIndex(c.signal);
+                    if(c.signal.starts_with("rig.")){
+                        int rig=catalog::templateIndex(c.signal.substr(4));
+                        check(rig>=0,"unknown rig");
+                        const auto& index=catalog::indices()[rig];
+                        for(auto& name:catalog::lookupNames(c.key)){
+                            auto it=index.find(name);if(it!=index.end()){c.cameraSlot=it->second.slot;break;}
+                        }
+                        check(c.cameraSlot>=0,"unknown rig key");
+                    }else check(validInput(c.signal),"unknown input");
                     c.amount=num(-10000,10000);c.bias=num(-1e8f,1e8f);c.smooth=num(0,60000);
                 }else if(type=="track"){
                     c.period=integer(0,3600000);c.curve=integer(0,4);

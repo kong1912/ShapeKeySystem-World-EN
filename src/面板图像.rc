@@ -4,6 +4,7 @@
 
 201 RCDATA "pl106_常态.png"
 202 RCDATA "pl106_眼部选中.png"
+203 RCDATA "labels.json"
 
 1 VERSIONINFO
  FILEVERSION SKS_FILE_VERSION
