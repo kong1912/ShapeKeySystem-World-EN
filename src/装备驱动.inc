@@ -39,7 +39,9 @@ struct FaceWindow {
     FacePose::Identity owner{};
     void clear(){ready=good=retry=ambiguous=confirmed=used=probed=false;owner={};}
 };
+#include "组合装配.inc"
 struct Driver {
+    CombineMount mounted{};WSK_Target combination{};bool animateCombo{};
     FaceWindow faceWindow;
     ActorRef subject{};
     std::unique_ptr<npc::Found> costume;
@@ -89,6 +91,7 @@ struct PeerCopy {
     Slot& slot()const{return driver->parts[index];}
 };
 using PeerCopies=std::vector<PeerCopy>;
+#include "组合驱动.inc"
 struct Runtime : Driver {
     uint64_t nextSearch{},nextTrace{},controlVersion{};
     Transfer gpu;

@@ -127,11 +127,12 @@
         if(!gpu.broken){
             auto start=Clock::now();sampleGroup(now);++groupCount;
             sampleUs+=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();
+            bindCombos(*this,lastReload,seen.selfRow,seen.selfToken);
             pose(*this,&updates);
         }else mirror::invalidate();
         for(auto& v:visitors)if(v&&v->bound&&!gpu.broken){
             auto before=updates.size();
-            try{pose(*v,&updates);}
+            try{bindCombos(*v,lastReload,0,0);pose(*v,&updates);}
             catch(const std::exception& ex){
                 updates.resize(before);
                 for(auto& s:v->parts)if(s.ready&&!s.active.rows.empty())s.failed(now,ex.what(),unsigned(&s-v->parts.data()));
@@ -139,6 +140,8 @@
         }
         if(!gpu.broken)finishGroup();else updates.clear();
         routes.clear();
+        acceptCombos(*this,!gpu.broken);
+        for(auto& v:visitors)if(v&&v->bound)acceptCombos(*v,!gpu.broken);
         if(!gpu.broken)appendRoutes(*this);
         for(auto& v:visitors)if(v&&v->bound&&!gpu.broken)appendRoutes(*v);
         if(gpu.broken||routes.empty())instance::suspend();

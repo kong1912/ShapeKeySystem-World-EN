@@ -1,0 +1,9 @@
+WSK1 "信浓 · 文件面捕" local * 0
+capture
+group 面捕 跟随 1 80 150 1
+option 跟随
+map -1 * * eye_close_L in.eyeBlinkLeft 1 0 18
+map -1 * * eye_close_R in.eyeBlinkRight 1 0 18
+map -1 * * mouth_a1 in.jawOpen 1 0 30
+map -1 * * mouth_smile_L in.mouthSmileLeft 1 0 40
+map -1 * * mouth_smile_R in.mouthSmileRight 1 0 40

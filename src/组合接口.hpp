@@ -1,0 +1,193 @@
+#pragma once
+#include "分人组合.hpp"
+
+namespace sks::combo {
+struct Registry {
+    std::mutex lock;
+    std::map<T,Snapshot> actors;
+    Library library;
+    fs::path dir;
+    S error;
+    std::atomic<bool> requested{},rescan{};
+    T revision=1,sequence=0,frame=0;
+    bool running=false;
+    void replace(Library src){
+        std::lock_guard guard(lock);
+        actors.clear();library=std::move(src);error.clear();++revision;
+        if(!library.list.empty())requested=true;
+    }
+    bool reload(){
+        try{replace(loadLibrary(dir));return true;}
+        catch(const std::exception& e){std::lock_guard guard(lock);error=e.what();return false;}
+    }
+    Snapshot* lookup(WSK_Target who){
+        auto i=actors.find(who.id);
+        return i!=actors.end()&&i->second.actor.target.revision==who.revision?&i->second:nullptr;
+    }
+    void sweep(){
+        std::lock_guard guard(lock);
+        if(std::erase_if(actors,[&](auto& q){return q.second.seen!=frame;}))++revision;
+    }
+};
+inline Registry& service(){static Registry r;return r;}
+inline T tick(){
+#ifdef WSK_FIXTURE
+    extern T fixtureTime;
+    return fixtureTime;
+#else
+    return GetTickCount64();
+#endif
+}
+template<class Fn> inline int locked(Fn&& fn)noexcept{
+    try{auto& r=service();std::lock_guard guard(r.lock);return fn(r);}catch(...){return WSK_ERROR;}
+}
+inline T apiRevision()noexcept{
+    try{auto& r=service();std::lock_guard guard(r.lock);r.requested=true;return r.running?r.revision:0;}
+    catch(...){return 0;}
+}
+inline int enumerate(WSK_Actor* items,U cap)noexcept{
+    return locked([&](Registry& r)->int{
+        if(!items&&cap)return WSK_INVALID;
+        r.requested=true;
+        if(!r.running)return WSK_UNAVAILABLE;
+        U i=0;for(auto& [_,a]:r.actors){if(i<cap)items[i]=a.actor;++i;}return int(i);
+    });
+}
+template<class V> inline int list(WSK_Target t,V* items,U cap)noexcept{
+    return locked([&](Registry& r)->int{
+        if(!items&&cap)return WSK_INVALID;
+        auto a=r.lookup(t);if(!a)return WSK_STALE;
+        auto& rows=[&]()->auto&{if constexpr(std::is_same_v<V,WSK_Key>)return a->keys;else return a->entries;}();
+        if(cap&&!rows.empty())std::copy_n(rows.data(),std::min(size_t(cap),rows.size()),items);
+        return int(rows.size());
+    });
+}
+inline int getKey(WSK_Target t,U key,WSK_Key* out)noexcept{
+    return locked([&](Registry& r)->int{
+        auto a=r.lookup(t);if(!a)return WSK_STALE;
+        if(!key||key>a->keys.size())return WSK_NOT_FOUND;
+        if(!out)return WSK_INVALID;
+        *out=a->keys[key-1];return out->status;
+    });
+}
+inline bool isOwner(const S& owner){return !owner.empty()&&utf8(owner)&&!owner.starts_with('@');}
+inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& result,T now){
+    S name=readString(e.name),option=readString(e.option);
+    if(!utf8(name)||!utf8(option)||!std::isfinite(e.value)||e.curve>WSK_STEP||e.enterMs>60000||
+        e.exitMs>60000||e.ttlMs>60000||e.priority>100||e.release>1)return WSK_INVALID;
+    if(e.op<WSK_VALUE||e.op>WSK_INPUT)return WSK_INVALID;
+    Address id{e.op,e.op==WSK_VALUE?e.key:0,(e.op==WSK_GROUP||e.op==WSK_INPUT)?name:""};
+    if(e.release){
+        auto slot=a.leases.find(id);if(slot!=a.leases.end())slot->second.erase(owner);
+        return WSK_OK;
+    }
+    float value=e.value;
+    if(e.op==WSK_VALUE){
+        if(!id.key||id.key>a.keys.size())return WSK_NOT_FOUND;
+        auto& k=a.keys[id.key-1];value=std::clamp(value,k.low,k.high);result.matched=1;
+    }else if(e.op==WSK_PRESET){
+        if(std::none_of(a.presets.begin(),a.presets.end(),[&](auto p){return p->name==name;}))return WSK_NOT_FOUND;
+        option=name;value=1;
+    }else if(e.op==WSK_GROUP){
+        auto p=a.selected(now);if(!p)return WSK_NOT_FOUND;
+        auto g=named(p->groups,name);if(g==p->groups.end())return WSK_NOT_FOUND;
+        if(!option.empty()){
+            auto o=named(g->options,option);if(o==g->options.end())return WSK_NOT_FOUND;
+            if(auto i=a.links.find(&*o);i!=a.links.end()){result.matched=U(i->second.keys.size());result.missing=i->second.missing;}
+        }
+        if(value<0||value>1)return WSK_INVALID;
+    }else if(!(name=="combat"||name.starts_with("in."))||std::abs(value)>1e6f)return WSK_INVALID;
+    if(a.leases.size()>=4096&&!a.leases.contains(id))return WSK_LIMIT;
+    auto& set=a.leases[id];
+    if(set.size()>=8&&!set.contains(owner))return WSK_LIMIT;
+    auto& l=set[owner];result.value=value;
+    // A heartbeat never promotes a losing source, restarts a fade, or rewinds a clip.
+    if(!l.order||l.option!=option||l.value!=value||l.priority!=e.priority){
+        l.order=++a.serial;l.value=value;l.option=option;l.owner=owner;l.priority=e.priority;
+    }
+    l.fade={e.enterMs,e.exitMs,e.curve};l.until=now+(e.ttlMs?e.ttlMs:500);
+    auto best=winner(set,now);put(result.owner,best->owner);
+    if(best!=&l)return WSK_CONFLICT;
+    if(a.paused)return WSK_DISABLED;
+    return result.missing?WSK_PARTIAL:WSK_PENDING;
+}
+inline int submit(const char* sender,WSK_Target who,const WSK_Edit* edits,U count,WSK_Result* results)noexcept{
+    return locked([&](Registry& r)->int{
+        S owner=readString(sender);if(!isOwner(owner)||!count||count>2048||!edits||!results)return WSK_INVALID;
+        auto a=r.lookup(who);T now=tick();
+        if(a)a->expire(now);
+        int status=WSK_OK;
+        for(U i=0;i<count;++i){
+            auto& out=results[i];out={};
+            out.status=a?applyEdit(*a,owner,edits[i],out,now):WSK_STALE;
+            if(out.status<0||out.status>=WSK_PARTIAL)status=WSK_PARTIAL;
+        }
+        return a?status:WSK_STALE;
+    });
+}
+inline int keep(const char* sender,WSK_Target who,U ttl,bool release)noexcept{
+    return locked([&](Registry& r)->int{
+        S owner=readString(sender);
+        if(!isOwner(owner)||ttl>60000)return WSK_INVALID;
+        if((!release||who.id||who.revision)&&!r.lookup(who))return WSK_STALE;
+        T now=tick();bool found=false;
+        for(auto& [id,a]:r.actors)if(!who.id||who.id==id){
+            a.expire(now);
+            for(auto& [_,set]:a.leases)if(auto i=set.find(owner);i!=set.end()){
+                found=true;
+                if(release)set.erase(i);else i->second.until=now+(ttl?ttl:500);
+            }
+        }
+        return found||release?WSK_OK:WSK_NOT_FOUND;
+    });
+}
+inline int rescan()noexcept{
+    return locked([](Registry& r)->int{
+        if(!r.running)return WSK_UNAVAILABLE;
+        r.rescan=true;r.requested=true;return WSK_PENDING;
+    });
+}
+inline int claims(WSK_Target t,WSK_Claim* items,U cap)noexcept{
+    return locked([&](Registry& r)->int{
+        if(!items&&cap)return WSK_INVALID;
+        auto a=r.lookup(t);if(!a)return WSK_STALE;
+        T now=tick();U count=0;
+        for(auto& [id,set]:a->leases){
+            auto best=winner(set,now);
+            for(auto& [name,l]:set)if(l.until>now){
+                if(count<cap){
+                    auto& item=items[count];item={};item.op=id.op;item.key=id.key;
+                    put(item.name,id.op==WSK_PRESET?l.option:id.name);
+                    put(item.owner,name);put(item.option,l.option);item.value=l.value;
+                    item.remainingMs=U(l.until-now);item.priority=l.priority;
+                    item.status=&l!=best?WSK_CONFLICT:a->paused?WSK_DISABLED:
+                        l.order>a->applied?WSK_PENDING:WSK_OK;
+                    if(item.status==WSK_OK&&id.op==WSK_GROUP)
+                        for(auto& e:a->entries)if(e.type==WSK_LIST_GROUP&&id.name==e.group)item.status=e.status;
+                    if(item.status==WSK_OK&&id.op==WSK_PRESET&&a->audition)item.status=WSK_CONFLICT;
+                }
+                ++count;
+            }
+        }
+        return int(count);
+    });
+}
+inline int readSignals(WSK_Target t,WSK_Signal* items,U cap)noexcept{
+    return locked([&](Registry& r)->int{
+        if(!items&&cap)return WSK_INVALID;
+        auto a=r.lookup(t);if(!a)return WSK_STALE;
+        for(U i=0;i<cap&&i<SignalCount;i++){
+            items[i]={i,U(a->available[i]),a->values[i]};put(items[i].name,signalSpecs[i].name);
+        }
+        return SignalCount;
+    });
+}
+inline const WSK_API* table(U abi,U size)noexcept{
+    static const WSK_API api{WSK_ABI,sizeof(WSK_API),127,0,
+        sizeof(WSK_Actor),sizeof(WSK_Key),sizeof(WSK_Entry),sizeof(WSK_Edit),sizeof(WSK_Result),sizeof(WSK_Target),
+        apiRevision,enumerate,list<WSK_Key>,list<WSK_Entry>,getKey,submit,
+        [](const char* o,WSK_Target t,U ttl){return keep(o,t,ttl,false);},
+        [](const char* o,WSK_Target t){return keep(o,t,0,true);},rescan,sizeof(WSK_Claim),sizeof(WSK_Signal),claims,readSignals};
+    return abi==WSK_ABI&&size<=sizeof(api)?&api:nullptr;
+}
+}

@@ -14,7 +14,7 @@ namespace {
 constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部"};
 constexpr const char* modes[]={"","auto","manual","play","motion","off"};
 enum Id {Slot=101,MeshBox,Search,Category,Keys,Slider,Source,Release,ApplyTemplate,Save,Mode,Status,Description,Value,KeyTitle,SourceLabel,Stats,SaveState,ClearSearch,Calibrate,PreviewTongue,MarkTongue,CharacterBox,Advanced,ModeLabel,ZoneBrow,ZoneEye,ZoneCheek,ZoneMouth,ClosePanel,LiveMode,MirrorButton,NetworkView,PrevHunter,NextHunter,
-    PanelLight,PanelDark,MirrorLight,MirrorDark,LastControl=MirrorDark};
+    PanelLight,PanelDark,MirrorLight,MirrorDark,ComboEditor,LastControl=ComboEditor};
 platform::Registration registration;
 platform::Geometry geometry;
 HINSTANCE module{};
@@ -435,6 +435,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         if(id==Release&&ev==BN_CLICKED)release();
         if(id==Source&&ev==CBN_SELCHANGE)setBinding();
         if(id==ApplyTemplate&&ev==BN_CLICKED)useTemplate(true);
+        if(id==ComboEditor&&expanded&&!diagnostic&&ev==BN_CLICKED&&data->openCombos)data->openCombos();
         if(id==Advanced&&ev==BN_CLICKED)advancedLayout(!expanded);
         if(expanded&&id==NetworkView&&ev==BN_CLICKED){diagnostic=!diagnostic;advancedLayout(true);}
         if(diagnostic&&(id==PrevHunter||id==NextHunter)&&ev==BN_CLICKED)browseNetwork(id==NextHunter?1:-1);
@@ -479,7 +480,7 @@ constexpr bool additionalControl(int id){
     switch(id){
     case Save:case PanelLight:case PanelDark:case MirrorLight:case MirrorDark:
     case SourceLabel:case ModeLabel:case Source:case Mode:case Stats:case Calibrate:case PreviewTongue:
-    case MarkTongue:case NetworkView:case PrevHunter:case NextHunter:return true;
+    case ComboEditor:case MarkTongue:case NetworkView:case PrevHunter:case NextHunter:return true;
     default:return false;
     }
 }
@@ -543,9 +544,10 @@ void widgets(bool detailsOnly=false){
     add(Source,L"沿用原配置");add(Source,L"不绑定");
     for(auto& spec:signalSpecs)add(Source,spec.label);
     for(auto s:{L"沿用原配置",L"自动表情",L"手动权重",L"循环演示",L"游戏动作帧",L"暂停并还原"})add(Mode,s);
+    button(ComboEditor,L"组合编辑",227,610,96,27);
     button(NetworkView,L"同场诊断",332,610,97,27);
     button(PrevHunter,L"上一位",495,554,68,24);button(NextHunter,L"下一位",573,554,68,24);
-    stat(L"",Stats,19,618,303);button(Calibrate,L"重采中性脸",544,610,97,27);
+    stat(L"",Stats,19,618,202);button(Calibrate,L"重采中性脸",544,610,97,27);
     button(PreviewTongue,L"试播伸舌",439,610,98,27);button(MarkTongue,L"记住动作帧",544,610,97,27);
     button(PanelLight,L"主界面浅色",71,650,46,25);button(PanelDark,L"主界面深色",117,650,46,25);
     button(MirrorLight,L"表情镜浅色",237,650,46,25);button(MirrorDark,L"表情镜深色",283,650,46,25);
@@ -570,7 +572,7 @@ void advancedLayout(bool open){
         if(!embedded)SetWindowPos(h(NetworkView),nullptr,px(diagnostic?544:332),px(610),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         ShowWindow(h(NetworkView),open?SW_SHOWNA:SW_HIDE);
         for(int id:{PrevHunter,NextHunter})ShowWindow(h(id),diagnostic?SW_SHOWNA:SW_HIDE);
-        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,Save})
+        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,Save,ComboEditor})
             ShowWindow(h(id),open&&!diagnostic?SW_SHOWNA:SW_HIDE);
     }
     caption(Advanced,open?L"收起高级设置":L"展开高级设置");

@@ -1,6 +1,7 @@
         auto begin=Clock::now();auto tick=GetTickCount64();
         check(deferred!=nullptr,"missing pose batch");
         auto& ops=*deferred;
+        planCombos(actor,input,tick);
         if(!remote)localFrame={input,profile,revision,{}};
         for(unsigned i=0;i<parts.size();++i){
             auto& slot=parts[i];auto& p=slot.active;
@@ -13,6 +14,10 @@
                     auto it=profile->rows.find(id);
                     auto edit=it==profile->rows.end()?nullptr:&it->second;
                     auto driven=resolvePose(input,edit,config,tongueWeight(input,edit,id),&m);
+                    if(actor.combination.id){
+                        auto& db=combo::service();std::lock_guard guard(db.lock);
+                        if(auto a=db.lookup(actor.combination))a->mix(i,m.ordinal,driven,edit,tick);
+                    }
                     bool off=input.mode=="off";
                     if(row.evaluated&&off==row.off&&(off||(m.relative?
                         row.previous==driven.weights&&row.enabled==driven.enabled:row.time==driven.time)))continue;
@@ -114,7 +119,7 @@
         while(!FindWindowW(nullptr,L"MONSTER HUNTER: WORLD(421810)"))Sleep(400);
         for(;;){
             auto now=Clock::now();
-            try{step();}
+            try{CombineSweep sweep;step();}
             catch(const std::exception& ex){
                 instance::suspend();mirror::invalidate();log(std::string("recovering: ")+ex.what());status(L"驱动重试");
                 for(auto& s:parts){s.ready=false;s.next=0;}

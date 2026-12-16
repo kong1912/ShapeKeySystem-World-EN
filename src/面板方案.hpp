@@ -238,6 +238,7 @@ struct Outfit {
 };
 #include "方案迁移.inc"
 struct PanelData {
+    void (*openCombos)(){};
     std::mutex lock;
     std::atomic<bool> wantNetwork{};
     std::atomic<int> uiMode{0}; // Published by the panel worker, consumed by the runtime log.

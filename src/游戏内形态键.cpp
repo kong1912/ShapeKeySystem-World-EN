@@ -7,6 +7,8 @@
 #include "分人绘制.hpp"
 #include "实例缓冲.hpp"
 #include "面板方案.hpp"
+#include "组合接口.hpp"
+#include "组合编辑.hpp"
 #include "表情镜同步.hpp"
 #include "装备姿态读取.hpp"
 #include <chrono>
@@ -68,7 +70,7 @@ void log(const std::string& s){
                 f.used=input.face;
                 if(input.face){
                     actor.expected=f.owner;
-                    if(remote&&actor.reusable&&!actor.hasCues&&face.strength==1&&(f.confirmed||f.probed)&&
+                    if(remote&&!actor.animateCombo&&actor.reusable&&!actor.hasCues&&face.strength==1&&(f.confirmed||f.probed)&&
                        actor.solved==face.computations&&actor.solvedGeneration==face.generation&&actor.solvedRevision==revision&&
                        std::all_of(parts.begin(),parts.end(),[](auto& s){
                            return !s.ready||std::all_of(s.active.rows.begin(),s.active.rows.end(),[](auto& r){return r.evaluated;});
@@ -138,12 +140,21 @@ DWORD WINAPI worker(void*){
         panel.file=dir/L"profiles.txt";
         try{panel.profile=std::make_shared<Profile>(readProfile(panel.file));}
         catch(const std::exception& ex){panel.loadFailed=true;log(ex.what());}
-        panel.saved=panel.profile;panel.resolve();startPanel(panel);
+        panel.saved=panel.profile;panel.resolve();
+        auto& interfaceState=combo::service();
+        interfaceState.dir=dir/L"presets";
+        if(!interfaceState.reload())log("presets: "+interfaceState.error);
+        {std::lock_guard guard(interfaceState.lock);interfaceState.running=true;}
+        panel.openCombos=combo::studio::open;
+        startPanel(panel);
         auto run=std::make_unique<Runtime>();
         run->run();
     }catch(...){}
     return 0;
 }
+}
+extern "C" __declspec(dllexport) const WSK_API* WorldShapeKeys_GetAPI(uint32_t abi,uint32_t size)noexcept{
+    return sks::combo::table(abi,size);
 }
 BOOL APIENTRY DllMain(HMODULE mod,DWORD why,LPVOID){
     if(why==DLL_PROCESS_ATTACH){

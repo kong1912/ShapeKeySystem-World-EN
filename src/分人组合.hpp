@@ -1,0 +1,346 @@
+#pragma once
+#include "面捕输入.hpp"
+
+namespace sks::combo {
+// Published snapshots contain no game-owned references. The worker alone resolves
+// a plan to RowPose. The public API only edits leases under the registry mutex.
+struct Lease {
+    S owner,option;
+    T order{},until{};
+    U priority{};
+    float value{};
+    Transition fade{};
+};
+struct Address {
+    U op{},key{};S name;
+    auto operator<=>(const Address&)const=default;
+};
+using Owners=std::map<S,Lease>;
+inline const Lease* winner(const Owners& owners,T now){
+    const Lease* best=nullptr;
+    for(auto& [_,l]:owners)if(l.until>now&&(!best||std::tie(l.priority,l.order)>std::tie(best->priority,best->order)))best=&l;
+    return best;
+}
+struct Trigger {
+    const Option* option{};
+    T since{};
+};
+struct Target {
+    S owner;
+    const Channel* channel{};
+    float value{},scale=1;
+    Transition fade{};
+    T token{};
+};
+struct Blend {
+    S owner;
+    const Channel* channel{};
+    Transition fade{};
+    T token{},since{},last{};
+    float from{},filtered{};
+    bool releasing{};
+    U ramp{},shape{};
+    void apply(WSK_Key& k,float base,const Target* aim,T now){
+        const bool take=aim!=nullptr;
+        const bool changed=take?(releasing||owner!=aim->owner||channel!=aim->channel||token!=aim->token):(!owner.empty()&&!releasing);
+        if(changed){
+            from=last?k.current:base;since=now;last=now;filtered=from;
+            // Falling through to a pre-existing source uses the exit fade.
+            bool returning=!take||(!releasing&&token&&token!=UINT64_MAX&&aim->token<token);
+            ramp=returning?fade.out:aim->fade.in;
+            shape=returning?fade.curve:aim->fade.curve;
+            if(take){
+                fade=aim->fade;token=aim->token;channel=aim->channel;owner=aim->owner;
+            }else {channel=nullptr;token=0;}
+            releasing=!take;
+        }
+        k.flags&=~WSK_BLENDING;k.base=base;k.target=base;
+        if(take){
+            float value=std::lerp(base,aim->value,aim->scale);
+            k.target=std::clamp(value,k.low,k.high);
+        }
+        float goal=k.target;
+        if(take&&channel&&channel->smooth>0){
+            filtered=std::lerp(filtered,goal,1-std::exp(-float(now-last)/channel->smooth));
+            if(std::abs(filtered-goal)<1e-5f)filtered=goal;
+            goal=filtered;
+        }
+        last=now;
+        U ms=ramp;
+        if(!owner.empty()&&ms&&now-since<ms){
+            k.current=std::lerp(from,goal,ease(shape,float(now-since)/ms));
+            k.flags|=WSK_BLENDING;
+        }else{
+            k.current=goal;
+            if(releasing)*this={};
+        }
+        if(goal!=k.target)k.flags|=WSK_BLENDING;
+        put(k.owner,owner);
+    }
+};
+struct Resolved {
+    std::vector<std::pair<U,const Channel*>> keys;
+    U missing{};
+};
+struct Row {
+    U part{},ordinal{},first{},end{};
+};
+struct Snapshot {
+    WSK_Actor actor{};
+    std::vector<WSK_Key> keys;
+    std::vector<Row> rows;
+    std::vector<Blend> blends;
+    std::map<Address,Owners> leases;
+    std::vector<const Preset*> presets;
+    const Preset* automatic{};
+    const Preset* loaded{};
+    std::shared_ptr<const Preset> audition,nextAudition;
+    bool auditionPending{};
+    std::map<const Option*,Resolved> links;
+    std::map<S,Trigger> triggers;
+    std::vector<WSK_Entry> entries;
+    std::map<U,Target> plan;
+    T nextSample{},sampledAt{};FaceValues sampledSignals{};FaceMask sampledMask{};
+    std::map<S,float> inputs;
+    T serial{},applied{},seen{},started{},hurtUntil{},healUntil{},lastTick{};
+    float hp=-1;
+    FaceValues values{};FaceMask available{};
+    bool paused=false,dirty=true,needsHealth=false,needsMotion=false,active=false,tie=false;
+    std::vector<S> models;
+    void add(const Mesh& m,U part,const S& path,T attachment,T model){
+        Row row{part,m.ordinal,U(keys.size())};
+        const auto sig=meshSignature(m);
+        const auto file=canonical(path);
+        if(std::find(models.begin(),models.end(),file)==models.end())models.push_back(file);
+        auto push=[&](S name,float low,float high,float initial,U flags){
+            check(keys.size()<32768&&utf8(sig,192)&&utf8(file,256),"catalog size");
+            WSK_Key k{};
+            k.id=U(keys.size()+1);k.part=part;k.mesh=m.ordinal;k.lod=m.lod;k.flags=flags;
+            k.attachment=attachment;k.model=model;k.status=WSK_PENDING;
+            k.low=low;k.high=high;k.initial=initial;k.base=k.current=k.target=initial;
+            put(k.path,file);put(k.material,m.materialName);put(k.name,name);put(k.signature,sig);keys.push_back(k);
+        };
+        if(!m.relative)push("@time",m.keys.front().frame,m.keys.back().frame,m.time,WSK_ABSOLUTE);
+        else for(size_t i=1;i<m.keys.size();i++){
+            auto& k=m.keys[i];push(k.name,k.low,k.high,k.mute?0.f:std::clamp(k.value,k.low,k.high),k.mute?WSK_MUTED:0);
+        }
+        row.end=U(keys.size());rows.push_back(row);
+    }
+    bool matches(const Preset& p)const{
+        return p.accepts(actor)&&(p.bind=="*"||std::find(models.begin(),models.end(),p.bind)!=models.end());
+    }
+    void initialize(const Library& lib){
+        actor.keyCount=U(keys.size());blends.resize(keys.size());
+        std::map<std::pair<S,S>,U> counts;
+        for(auto& r:rows)if(r.end>r.first){auto& k=keys[r.first];++counts[{k.path,k.signature}];}
+        for(auto& k:keys)if(counts[{k.path,k.signature}]>1)k.flags|=WSK_AMBIGUOUS;
+        tie=false;
+        for(auto& [_,p]:lib.list)if(matches(p)){
+            presets.push_back(&p);
+            if(!p.priority)continue;
+            if(!automatic||p.priority>automatic->priority){automatic=&p;tie=false;}
+            else if(p.priority==automatic->priority)tie=true;
+        }
+        if(tie){automatic=nullptr;actor.status=WSK_CONFLICT;}
+    }
+    const Lease* claim(const Address& id,T tick)const{
+        auto i=leases.find(id);return i==leases.end()?nullptr:winner(i->second,tick);
+    }
+    const Preset* selected(T now)const{
+        if(audition)return audition.get();
+        if(auto l=claim({WSK_PRESET},now)){
+            for(auto p:presets)if(l->option==p->name)return p;
+        }
+        return automatic;
+    }
+    void compile(const Preset* p){
+        // Never retain pointers into a preset replaced by the editor.
+        links.clear();triggers.clear();plan.clear();needsHealth=needsMotion=false;
+        for(auto& b:blends){b.channel=nullptr;b.token=UINT64_MAX;}
+        loaded=p;nextSample=0;
+        std::unordered_map<S,std::vector<U>> index;
+        for(auto& k:keys){
+            k.alias[0]=k.note[0]=k.category[0]=0;
+            if(!p)continue;
+            index[k.name].push_back(k.id);
+            if(auto i=p->labels.find(k.name);i!=p->labels.end()){
+                put(k.alias,i->second.alias);put(k.note,i->second.note);put(k.category,i->second.category);
+            }
+        }
+        if(!p)return;
+        auto need=[&](const S& id){
+            needsHealth|=id=="hp"||id=="hurt"||id=="heal";
+            needsMotion|=id=="motion"||id=="frame";
+        };
+        size_t total=0;
+        for(auto& g:p->groups)for(auto& o:g.options){
+            auto& r=links[&o];std::map<U,std::pair<int,const Channel*>> matches;
+            for(auto& test:o.when)need(test.input);
+            for(auto& c:o.keys){
+                need(c.signal);U hits=0;
+                for(auto id:index[c.key]){
+                    if(++total>131072){++r.missing;break;}
+                    auto& k=keys[id-1];
+                    if((c.part>=0&&c.part!=int(k.part))||(c.path!="*"&&c.path!=k.path))continue;
+                    if(c.signature!="*"&&(c.signature!=k.signature||(k.flags&WSK_AMBIGUOUS)))continue;
+                    if(c.signature!="*"&&(c.path=="*"||c.part<0))continue;
+                    int specificity=1+(c.part>=0)+2*(c.path!="*")+4*(c.signature!="*");
+                    auto& item=matches[id];
+                    if(specificity>=item.first)item={specificity,&c};
+                    ++hits;
+                }
+                if(!hits)++r.missing;
+            }
+            for(auto& [id,item]:matches)r.keys.emplace_back(id,item.second);
+        }
+    }
+    void expire(T now){
+        for(auto& [addr,set]:leases)std::erase_if(set,[&](auto& v){return v.second.until<=now;});
+        std::erase_if(leases,[](auto& v){return v.second.empty();});
+    }
+    void begin(T now){
+        expire(now);
+        if(auditionPending){audition=std::move(nextAudition);dirty=true;auditionPending=false;}
+        auto p=selected(now);
+        if(p!=loaded||dirty){compile(p);dirty=false;}
+    }
+    void planFrame(const InputPose& input,T now,float health,const Capture* camera=nullptr){
+        if(!started)started=now;
+        applied=serial;available=input.available;values=input.signals;
+        // Optional decimation only for mapped native signals and track samples.
+        // Leases, conditions, fades and original automatic bindings stay live.
+        if(now>=nextSample||available!=sampledMask){
+            sampledAt=now;sampledSignals=values;sampledMask=available;
+            nextSample=now+(loaded?loaded->interval:0);
+        }
+        actor.motion=input.motion;actor.frame=input.frame;actor.healthPercent=health;
+        if(hp>=0&&health>=0){
+            if(health<hp-.001f)hurtUntil=now+500;
+            if(health>hp+.001f)healUntil=now+500;
+        }
+        hp=health;
+        plan.clear();inputs.clear();entries.clear();lastTick=now;
+        paused=input.mode=="off";
+        if(camera&&loaded&&loaded->capture&&camera->until>now&&camera->target==actor.target.id&&
+           actor.kind<=WSK_PREVIEW&&Capture::names().size()==52){
+            for(U i=0;i<52;i++)inputs[Capture::names()[i]]=camera->weights[i];
+        }
+        for(auto& [a,owners]:leases)if(a.op==WSK_INPUT)
+            if(auto l=winner(owners,now))inputs[a.name]=l->value;
+        auto read=[&](const S& id,int signal)->std::optional<float>{
+            if(signal>=0){if(input.available[signal])return input.signals[signal];return {};}
+            if(id=="hp"&&hp>=0)return hp;
+            if(id=="hurt"&&hp>=0)return float(now<hurtUntil);
+            if(id=="heal"&&hp>=0)return float(now<healUntil);
+            if(id=="motion"&&input.motion!=UINT_MAX)return float(input.motion);
+            if(id=="frame"&&input.motion!=UINT_MAX)return input.frame;
+            if(id=="face")return float(input.face);
+            if(id=="preview")return float(actor.kind==WSK_PREVIEW);
+            if(id=="breath")return .5f-.5f*std::cos(float((now-started)%4200)*.0014959965f);
+            if(id=="blink"){
+                auto x=(now-started+(actor.target.id%13)*192)%4700;
+                return x<190?std::sin(float(x)*.0165347f):0.f;
+            }
+            auto i=inputs.find(id);if(i!=inputs.end())return i->second;
+            return {};
+        };
+        const Lease* presetLease=audition?nullptr:claim({WSK_PRESET},now);
+        const S source=audition?"@editor":presetLease?presetLease->owner:"@preset";
+        put(actor.preset,loaded?loaded->name:"");put(actor.owner,loaded?source:"");
+        for(auto p:presets){
+            WSK_Entry e{};e.type=WSK_LIST_PRESET;e.selected=loaded==p;
+            put(e.preset,p->name);if(e.selected)put(e.owner,source);entries.push_back(e);
+        }
+        if(loaded)for(auto& g:loaded->groups){
+            auto* pick=claim({WSK_GROUP,0,g.name},now);
+            const Option* choice=nullptr;
+            if(!pick)for(auto& o:g.options)if(!o.when.empty()){
+                bool ok=!o.any;
+                for(auto& rule:o.when){
+                    auto x=read(rule.input,rule.native);bool hit=x&&*x>=rule.lo&&*x<=rule.hi;
+                    if(o.any?hit:!hit){ok=hit;break;}
+                }
+                if(ok){choice=&o;break;}
+            }
+            const S& desired=pick?pick->option:g.initial;
+            if(!choice)for(auto& o:g.options)if(o.name==desired)choice=&o;
+            auto& state=triggers[g.name];
+            if(state.option!=choice)state={choice,now};
+            float scale=pick?pick->value:g.scale;
+            auto fade=pick?pick->fade:presetLease?presetLease->fade:g.fade;
+            const S& owner=pick?pick->owner:source;
+            WSK_Entry group{};group.type=WSK_LIST_GROUP;group.selected=pick||choice;group.scale=scale;
+            put(group.preset,loaded->name);put(group.group,g.name);put(group.option,choice?choice->name:desired);
+            if(group.selected)put(group.owner,owner);
+            if(pick&&!choice&&!desired.empty())group.status=WSK_NOT_FOUND;
+            size_t pos=entries.size();entries.push_back(group);
+            for(auto& o:g.options){
+                auto& r=links.at(&o);
+                auto e=group;e.type=WSK_LIST_OPTION;e.selected=choice==&o;put(e.option,o.name);
+                e.missing=r.missing;e.matched=U(r.keys.size());e.status=e.missing?(e.matched?WSK_PARTIAL:WSK_NOT_FOUND):WSK_OK;
+                if(!e.selected)e.owner[0]=0;
+                else {
+                    for(auto [id,c]:r.keys){
+                        float value=c->amount;
+                        if(!c->frames.empty())value=track(*c,std::max(sampledAt,state.since)-state.since);
+                        if(!c->signal.empty()&&c->signal!="base"){
+                            auto x=read(c->signal,c->native);
+                            if(!x){++e.missing;--e.matched;e.status=e.matched?WSK_PARTIAL:WSK_UNAVAILABLE;continue;}
+                            value=(c->native>=0?sampledSignals[c->native]:*x)*c->amount+c->bias;
+                        }
+                        if(!plan.try_emplace(id,Target{owner,c,value,scale,fade,pick?pick->order:presetLease?presetLease->order:0}).second)e.status=WSK_CONFLICT;
+                    }
+                    entries[pos]=e;entries[pos].type=WSK_LIST_GROUP;
+                }
+                entries.push_back(e);
+            }
+        }
+        for(auto& [a,set]:leases)if(a.op==WSK_VALUE)if(auto l=winner(set,now))
+            plan[a.key]={l->owner,nullptr,l->value,1,l->fade,l->order};
+        // A single-key edit can deliberately take only part of a group.
+        for(auto& e:entries)if(e.type==WSK_LIST_GROUP&&e.selected&&e.matched&&e.status==WSK_OK){
+            auto g=named(loaded->groups,e.group);
+            if(g==loaded->groups.end())continue;
+            auto o=named(g->options,e.option);if(o==g->options.end())continue;
+            for(auto& [id,c]:links.at(&*o).keys)if(auto i=plan.find(id);i!=plan.end()&&i->second.channel!=c){
+                e.status=WSK_CONFLICT;break;
+            }
+        }
+        // A preset switch can temporarily drop a named group. Report the
+        // skipped lease until it expires or a later configuration contains it.
+        for(auto& [addr,owners]:leases)if(addr.op==WSK_GROUP){
+            auto l=winner(owners,now);
+            if(l&&(!loaded||named(loaded->groups,addr.name)==loaded->groups.end())){
+                WSK_Entry e{};e.type=WSK_LIST_GROUP;e.selected=1;e.status=WSK_NOT_FOUND;
+                put(e.group,addr.name);put(e.option,l->option);put(e.owner,l->owner);entries.push_back(e);
+            }
+        }
+        active=loaded||!leases.empty();
+        for(auto& b:blends)if(!b.owner.empty()){active=true;break;}
+    }
+    void mix(U part,U ordinal,RowPose& pose,const RowSettings* edit,T now){
+        for(auto& r:rows)if(part==r.part&&ordinal==r.ordinal){
+            for(U i=r.first;i<r.end;++i){
+                auto& k=keys[i];const bool time=k.flags&WSK_ABSOLUTE;
+                float base=time?pose.time:k.initial;
+                if(!time)if(auto it=pose.weights.find(k.name);it!=pose.weights.end()&&
+                    (!(k.flags&WSK_MUTED)||pose.enabled.contains(k.name)))base=std::clamp(it->second,k.low,k.high);
+                k.flags&=~WSK_MANUAL;
+                if(edit&&(time?edit->time.has_value():edit->manual.contains(k.name)))k.flags|=WSK_MANUAL;
+                auto it=plan.find(k.id);Target* aim=it==plan.end()?nullptr:&it->second;
+                if(aim&&aim->channel&&aim->channel->signal=="base")aim->value=base*aim->channel->amount+aim->channel->bias;
+                if(aim&&aim->channel&&aim->channel->signal=="blink")aim->value=std::max(base,aim->value);
+                k.status=paused?WSK_DISABLED:WSK_OK;
+                auto& b=blends[i];
+                if(paused){b={};k.current=k.target=0;k.owner[0]=0;k.base=base;k.flags&=~WSK_BLENDING;continue;}
+                b.apply(k,base,aim,now);
+                if(!b.owner.empty()){
+                    if(time)pose.time=k.current;
+                    else{pose.weights[k.name]=k.current;pose.enabled.insert(k.name);}
+                }
+            }
+            return;
+        }
+    }
+};
+}

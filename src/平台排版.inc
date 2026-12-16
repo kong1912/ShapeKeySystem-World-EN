@@ -73,7 +73,8 @@ void arrangeControls(){
     place(SourceLabel,15,y+4,modeX-24,21);
     place(ModeLabel,modeX,y+4,right-modeX,21);
     combo(Source,15,y+27,modeX-25);combo(Mode,modeX,y+27,right-modeX);
-    place(Stats,15,y+61,right-334,26);
+    place(Stats,15,y+61,right-438,26);
+    place(ComboEditor,right-414,y+61,99,26);
     place(Calibrate,right-99,y+61,99,26);place(MarkTongue,right-99,y+61,99,26);
     place(PreviewTongue,right-204,y+61,98,26);
     place(NetworkView,diagnostic?right-99:right-309,y+61,99,26);

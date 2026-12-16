@@ -1,0 +1,23 @@
+# 导入后预览。自动优先级 0 保证放进目录也不会自行覆盖原有表情。
+WSK1 "浴场套 · 表情示范" local pl/f_equip/pl106_0000/arm/mod/f_arm106_0000 0
+label mouth_smile_L 嘴角 左侧微笑 "独立跟随或成对调整"
+label mouth_smile_R 嘴角 右侧微笑 "独立跟随或成对调整"
+group 心情 微笑 1 180 260 1
+option 微笑
+key 2 * * mouth_smile_L 0.50
+key 2 * * mouth_smile_R 0.50
+option 浅笑
+key 2 * * mouth_smile_L 0.25
+key 2 * * mouth_smile_R 0.25
+option 起伏
+track 2 * * mouth_smile_L 3400 1 0 0.12 1700 0.55 3400 0.12
+track 2 * * mouth_smile_R 3400 1 0 0.12 1700 0.55 3400 0.12
+group 互动 - 1 50 180 1
+option 眨眼
+when in.touch 0.5 1
+key 2 * * eye_close_L 1
+group 受伤 - 1 80 180 1
+option 轻皱眉
+when hurt 1 1
+key 2 * * eye_zitome1_L 0.30
+key 2 * * eye_zitome1_R 0.30

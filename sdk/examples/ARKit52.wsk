@@ -1,0 +1,56 @@
+WSK1 "ARKit 52" local * 0
+capture
+group 面捕 跟随 1 80 150 1
+option 跟随
+map -1 * * browDownLeft in.browDownLeft 1 0 12
+map -1 * * browDownRight in.browDownRight 1 0 12
+map -1 * * browInnerUp in.browInnerUp 1 0 12
+map -1 * * browOuterUpLeft in.browOuterUpLeft 1 0 12
+map -1 * * browOuterUpRight in.browOuterUpRight 1 0 12
+map -1 * * cheekPuff in.cheekPuff 1 0 12
+map -1 * * cheekSquintLeft in.cheekSquintLeft 1 0 12
+map -1 * * cheekSquintRight in.cheekSquintRight 1 0 12
+map -1 * * eyeBlinkLeft in.eyeBlinkLeft 1 0 12
+map -1 * * eyeBlinkRight in.eyeBlinkRight 1 0 12
+map -1 * * eyeLookDownLeft in.eyeLookDownLeft 1 0 12
+map -1 * * eyeLookDownRight in.eyeLookDownRight 1 0 12
+map -1 * * eyeLookInLeft in.eyeLookInLeft 1 0 12
+map -1 * * eyeLookInRight in.eyeLookInRight 1 0 12
+map -1 * * eyeLookOutLeft in.eyeLookOutLeft 1 0 12
+map -1 * * eyeLookOutRight in.eyeLookOutRight 1 0 12
+map -1 * * eyeLookUpLeft in.eyeLookUpLeft 1 0 12
+map -1 * * eyeLookUpRight in.eyeLookUpRight 1 0 12
+map -1 * * eyeSquintLeft in.eyeSquintLeft 1 0 12
+map -1 * * eyeSquintRight in.eyeSquintRight 1 0 12
+map -1 * * eyeWideLeft in.eyeWideLeft 1 0 12
+map -1 * * eyeWideRight in.eyeWideRight 1 0 12
+map -1 * * jawForward in.jawForward 1 0 12
+map -1 * * jawLeft in.jawLeft 1 0 12
+map -1 * * jawOpen in.jawOpen 1 0 12
+map -1 * * jawRight in.jawRight 1 0 12
+map -1 * * mouthClose in.mouthClose 1 0 12
+map -1 * * mouthDimpleLeft in.mouthDimpleLeft 1 0 12
+map -1 * * mouthDimpleRight in.mouthDimpleRight 1 0 12
+map -1 * * mouthFrownLeft in.mouthFrownLeft 1 0 12
+map -1 * * mouthFrownRight in.mouthFrownRight 1 0 12
+map -1 * * mouthFunnel in.mouthFunnel 1 0 12
+map -1 * * mouthLeft in.mouthLeft 1 0 12
+map -1 * * mouthLowerDownLeft in.mouthLowerDownLeft 1 0 12
+map -1 * * mouthLowerDownRight in.mouthLowerDownRight 1 0 12
+map -1 * * mouthPressLeft in.mouthPressLeft 1 0 12
+map -1 * * mouthPressRight in.mouthPressRight 1 0 12
+map -1 * * mouthPucker in.mouthPucker 1 0 12
+map -1 * * mouthRight in.mouthRight 1 0 12
+map -1 * * mouthRollLower in.mouthRollLower 1 0 12
+map -1 * * mouthRollUpper in.mouthRollUpper 1 0 12
+map -1 * * mouthShrugLower in.mouthShrugLower 1 0 12
+map -1 * * mouthShrugUpper in.mouthShrugUpper 1 0 12
+map -1 * * mouthSmileLeft in.mouthSmileLeft 1 0 12
+map -1 * * mouthSmileRight in.mouthSmileRight 1 0 12
+map -1 * * mouthStretchLeft in.mouthStretchLeft 1 0 12
+map -1 * * mouthStretchRight in.mouthStretchRight 1 0 12
+map -1 * * mouthUpperUpLeft in.mouthUpperUpLeft 1 0 12
+map -1 * * mouthUpperUpRight in.mouthUpperUpRight 1 0 12
+map -1 * * noseSneerLeft in.noseSneerLeft 1 0 12
+map -1 * * noseSneerRight in.noseSneerRight 1 0 12
+map -1 * * tongueOut in.tongueOut 1 0 12
