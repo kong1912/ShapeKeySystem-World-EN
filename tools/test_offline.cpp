@@ -36,8 +36,10 @@ template<class F> void rejects(F fn, const char* expected) {
 }
 
 // One triangle, one mask and two keys. No production asset is embedded.
-Bytes triangle(bool relative = true, std::string target = "左眼", float frame = 26.f) {
-    constexpr size_t table = 320, vb = 400, ib = 436, tail = 448;
+Bytes triangle(bool relative = true, std::string target = "左眼", float frame = 26.f, uint8_t mode = 0) {
+    constexpr size_t table = 320, vb = 400;
+    const uint8_t stride=mode?24:12;
+    const size_t ib=vb+3*stride,tail=ib+12;
     Bytes file(tail + 24);
     put(file, 0, uint32_t(0x444f4d));
     put(file, 4, uint16_t(237));
@@ -47,15 +49,21 @@ Bytes triangle(bool relative = true, std::string target = "左眼", float frame 
     put(file, 88, uint64_t(ib));
     put(file, 96, uint64_t(tail));
     put(file, table+2, uint16_t(3));
-    put(file, table+14, uint8_t(12));
+    put(file, table+14, stride);
     put(file, table+32, uint32_t(3));
-    put(file, vb+12, 1.f);
-    put(file, vb+28, 1.f);
+    put(file, vb+stride, 1.f);
+    put(file, vb+2*stride+4, 1.f);
+    if(mode){
+        put(file,vb+14,int8_t(127));
+        put(file,vb+16,int8_t(127));
+        put(file,vb+19,int8_t(-127));
+    }
     put(file, ib+2, uint16_t(1));
     put(file, ib+4, uint16_t(2));
     Bytes b;
     for (uint32_t v : {1u, 0u, 3u, 2u, 1u, unsigned(relative)}) add(b, v);
     add(b, 13.f);
+    if(mode)add(b, mode);
     name(b, "mask");
     for (float value : {0.5f, 0.f, 1.f}) add(b, value);
     for (uint32_t k : {0u, 1u}) {
@@ -66,10 +74,16 @@ Bytes triangle(bool relative = true, std::string target = "左眼", float frame 
         if (k) {
             add(b, 0u); add(b, 4.f); add(b, 0.f); add(b, 0.f);
         }
+        if(mode){
+            add(b,uint8_t(0));add(b,k);
+            if(k){
+                add(b,0u);add(b,int8_t(127));add(b,int8_t(0));add(b,int8_t(0));
+            }
+        }
     }
     constexpr char magic[] = "MHWKEYS";
     file.insert(file.end(), std::begin(magic), std::end(magic));
-    add(file, 1u); add(file, uint64_t(b.size())); add(file, crc32(b));
+    add(file, mode?2u:1u); add(file, uint64_t(b.size())); add(file, crc32(b));
     file.insert(file.end(), b.begin(), b.end());
     return file;
 }
@@ -237,6 +251,58 @@ void modelTest() {
     std::cout << "PASS MOD3 / MHWKEYS v1, mask, mute, range, invalid inputs\n";
 }
 
+void normalTest() {
+    const auto relative=decodeModel(triangle(true,"turn",10.f,1)).meshes.at(0);
+    const auto absolute=decodeModel(triangle(false,"turn",10.f,2)).meshes.at(0);
+    const Weights full{{"turn",1.f}};
+    const std::set<std::string> enabled{"turn"};
+    check(evaluate(relative,full,0)==relative.neutral,"muted normal");
+    auto half=evaluate(relative,full,0,&enabled);
+    check(half[12]==90&&half[14]==90&&half[19]==uint8_t(-127),"masked normal or tangent sign");
+    check(half==evaluate(absolute,{},5.f),"normal interpolation");
+    auto end=evaluate(absolute,{},10.f);
+    check(end[12]==127&&end[14]==0&&end[16]==0,"final normal and perpendicular tangent");
+    auto fixed=relative;
+    fixed.keys[1].staticNormals=true;
+    auto out=evaluate(fixed,full,0,&enabled);
+    check(out!=fixed.neutral&&!memcmp(out.data()+12,fixed.neutral.data()+12,12),"static normals");
+    auto only=relative;
+    only.keys[1].rows.clear();
+    const auto lit=evaluate(only,full,0,&enabled);
+    check(lit!=only.neutral&&!memcmp(lit.data(),only.neutral.data(),12),"normal-only key");
+    check(lit[15]==only.neutral[15]&&!memcmp(lit.data()+19,only.neutral.data()+19,lit.size()-19),"immutable vertex fields");
+    only.keys[1].mute=0;
+    auto child=only.keys[1];child.name="child";child.parent=1;child.normals.clear();
+    only.keys.push_back(child);
+    const Weights both{{"turn",1.f},{"child",1.f}};
+    check(evaluate(only,both,0)==only.neutral,"relative normals cancel");
+    only.keys.back().staticNormals=true;
+    check(evaluate(only,both,0)==lit,"fixed relative child");
+    auto invalid=[](size_t fromEnd,uint8_t byte,const char* why){
+        auto b=triangle(true,"turn",10.f,1);
+        b[b.size()-fromEnd]=byte;
+        auto start=at<uint64_t>(b,96)+48;
+        put(b,start-4,crc32(std::span<const uint8_t>(b).subspan(start)));
+        rejects([&]{decodeModel(b);},why);
+    };
+    auto stat=triangle(true,"turn",10.f,1);
+    auto start=at<uint64_t>(stat,96)+48;
+    stat[start+4+24]=0;
+    stat.resize(stat.size()-7);put(stat,stat.size()-4,0u);
+    put(stat,start-12,uint64_t(stat.size()-start));
+    put(stat,start-4,crc32(std::span<const uint8_t>(stat).subspan(start)));
+    const auto staticRow=decodeModel(stat).meshes.at(0);
+    check(!staticRow.normalMode&&evaluate(staticRow,full,0,&enabled)==out,"v2 static mesh");
+    invalid(3,128,"invalid normal vector");
+    invalid(3,69,"invalid normal vector");
+    invalid(7,3,"invalid normal index");
+    invalid(12,1,"invalid normal count");
+    invalid(12,2,"invalid normal count");
+    invalid(11,2,"invalid normal count");
+    rejects([]{decodeModel(triangle(true,"turn",10.f,3));},"invalid morph normal mode");
+    std::cout<<"PASS MHWKEYS v2, masked and static normals, absolute interpolation and tangent sign\n";
+}
+
 void timeTest() {
     const auto m = decodeModel(triangle(false)).meshes.at(0);
     InputPose p; p.mode="manual";
@@ -364,7 +430,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
+        pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;
     } catch (const std::exception& e) {

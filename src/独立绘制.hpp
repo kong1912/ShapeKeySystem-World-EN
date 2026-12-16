@@ -101,6 +101,8 @@ struct Renderer {
         KeyedMesh key;
         Geometry* mesh{};
         std::shared_ptr<const Points> last;
+        std::vector<Appearance> dynamicAppearance;
+        std::shared_ptr<const std::vector<uint64_t>> lastShading;
     };
     std::vector<Stream> morphs;
     unsigned mappedShapes=0;
@@ -311,7 +313,9 @@ struct Renderer {
         mesh.size=s.size;mesh.kind=s.kind;mesh.texture=mesh.classicTexture=texture;mesh.eight=s.weights==8;
         mesh.slot=s.file;mesh.row=s.row;mesh.fallback=s.fallback;
         mesh.positions=buffer(p.data(),UINT(s.count*sizeof(Vec3)),D3D11_BIND_VERTEX_BUFFER,stream!=nullptr);
-        mesh.appearance=buffer(a.data(),UINT(s.count*sizeof(Appearance)),D3D11_BIND_VERTEX_BUFFER);
+        const bool dynamicNormals=stream&&stream->key.dynamicNormals;
+        mesh.appearance=buffer(a.data(),UINT(s.count*sizeof(Appearance)),D3D11_BIND_VERTEX_BUFFER,dynamicNormals);
+        if(dynamicNormals)stream->dynamicAppearance=std::move(a);
         mesh.indices=buffer(ids.data(),s.size*2,D3D11_BIND_INDEX_BUFFER);
         if(stream)check(!stream->mesh&&s.file==stream->key.slot&&s.row==stream->key.row&&
             s.count==stream->key.vertices&&s.stride==stream->key.stride&&
@@ -625,6 +629,21 @@ struct Renderer {
     }
 #include "子场景镜头.inc"
     bool available()const{return scene.ready&&scene.prepared==loaded&&loaded;}
+    void uploadShading(Stream& target,const ShapePose& shape){
+        auto& a=target.dynamicAppearance;
+        const auto& packed=shape.shading;
+        check(packed&&packed->size()==a.size()&&a.size()==target.key.vertices,"stale normal stream");
+        for(size_t j=0;j<a.size();++j){
+            auto p=reinterpret_cast<const uint8_t*>(&(*packed)[j]);
+            memcpy(a[j].n,p,4);memcpy(a[j].tangent,p+4,4);
+        }
+        auto appearance=target.mesh->appearance.Get();
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        dxcheck(ctx->Map(appearance,0,D3D11_MAP_WRITE_DISCARD,0,&mapped),"shape normal upload");
+        memcpy(mapped.pData,a.data(),a.size()*sizeof(Appearance));
+        ctx->Unmap(appearance,0);
+        target.lastShading=packed;
+    }
     void render(const Camera& camera,const Frame& frame){
         resize(width,height);
         activeScene=hdrTarget;
@@ -634,7 +653,11 @@ struct Renderer {
         for(size_t i=0;i<morphs.size();++i){
             auto& target=morphs[i];const auto& values=frame.shapes[i].points;
             check(target.key==frame.body.outfit->keyed[i]&&values&&values->size()==target.key.vertices,"stale shape stream");
-            if(!target.mesh||values==target.last)continue;
+            if(!target.mesh)continue;
+            // A v2 key can change only the normal on a stationary vertex.
+            if(target.key.dynamicNormals&&frame.shapes[i].shading!=target.lastShading)
+                uploadShading(target,frame.shapes[i]);
+            if(values==target.last)continue;
             auto dest=target.mesh->positions.Get();
             D3D11_MAPPED_SUBRESOURCE mapped{};
             dxcheck(ctx->Map(dest,0,D3D11_MAP_WRITE_DISCARD,0,&mapped),"shape upload");

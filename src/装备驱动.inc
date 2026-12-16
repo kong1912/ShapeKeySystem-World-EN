@@ -10,6 +10,7 @@ struct PairStats {
 struct Part {
     Equipped id{};std::shared_ptr<Model> model;
     ComPtr<ID3D12Resource> vb,source;std::vector<Region> rows;
+    uint64_t poseTag{};
     instance::Routes routes;bool isolated{};
     std::vector<PairStats> pairs;
     FileStamp stamp{};uint64_t generation=0,reload=0;
@@ -28,9 +29,23 @@ struct Slot {
         ready=false;fault=why;retry.fail(now);next=retry.due;
     }
 };
+// World can keep the original posed allocation alive across title previews.
+// Store only a cookie in the COM object. A reused address or GPU VA cannot
+// identify a resource, and the recovery cache must not keep entire outfits alive.
+struct __declspec(uuid("415daa59-a8d8-4a98-bcef-dc670d09c268")) PoseTag {
+    static uint64_t read(ID3D12Resource* resource){
+        uint64_t value{};UINT n=sizeof(value);
+        return resource&&SUCCEEDED(resource->GetPrivateData(__uuidof(PoseTag),&n,&value))&&n==sizeof(value)?value:0;
+    }
+    static uint64_t mount(ID3D12Resource* resource){
+        if(const auto id=read(resource))return id;
+        static std::atomic<uint64_t> sequence{};
+        const auto id=++sequence;
+        return SUCCEEDED(resource->SetPrivateData(__uuidof(PoseTag),sizeof(id),&id))?id:0;
+    }
+};
 struct Snapshot {
-    ComPtr<ID3D12Resource> buffer;
-    uint64_t offset;
+    uint64_t tag,offset;
     Bytes bytes,basis;
 };
 struct FaceWindow {
@@ -122,7 +137,7 @@ struct Runtime : Driver {
     mirror::PoseReader reader;
     void reflect(const InputPose& input,const Profile& profile,uint64_t revision,const std::array<Region*,5>& audited) noexcept {
         if(!mirror::wanted.load()){
-            if(reader.layout)for(auto& s:parts)for(auto& r:s.active.rows)r.points.reset();
+            if(reader.layout)for(auto& s:parts)for(auto& r:s.active.rows)r.clearMirrorPose();
             reader.release();return;
         }
         auto channel=mirror::active.load();if(!channel)return;
@@ -155,9 +170,12 @@ struct Runtime : Driver {
                     if(!(m.lod&1u)||m.count<4||m.indices<6)continue;
                     vertices+=m.count;
                     if(!r.evaluated||vertices>=1800000||m.ordinal>=mirror::rowLimit){invalidate();return;}
-                    if(!r.points)r.points=mirror::positions(r.last,m.stride);
-                    layout.push_back({i,m.ordinal,m.count,m.stride,r.basisCRC});
-                    shapes.push_back({r.points,slot.epoch,audited[i]==&r?r.serial:0});
+                    if(!r.points){
+                        if(m.normalMode)r.shading=mirror::shadingStream(r.last,m.stride);
+                        r.points=mirror::positions(r.last,m.stride);
+                    }
+                    layout.push_back({i,m.ordinal,m.count,m.stride,r.basisCRC,m.normalMode!=0});
+                    shapes.push_back({r.points,slot.epoch,audited[i]==&r?r.serial:0,r.shading});
                     auto it=profile.rows.find({p.id.path,m.ordinal});
                     if(it!=profile.rows.end()&&(!it->second.manual.empty()||it->second.time))manual=true;
                     if(!values&&r.eyeAndMouth)values=&r.previous;
@@ -210,13 +228,22 @@ struct Runtime : Driver {
     }
     // Keep only bounded, exact plugin-written bytes for a reused COM allocation.
     // Never submit a "restore" to an object that was already detached by World.
+    void forget(uint64_t tag){
+        if(tag)recent.remove_if([&](const auto& x){return x.tag==tag;});
+    }
     void remember(Part& p){
-        if(p.isolated||!p.vb||p.vb->GetDesc().Width>(16ull<<20))return;
+        if(p.isolated||!p.vb||!p.poseTag||p.poseTag!=PoseTag::read(p.vb.Get()))return;
+        forget(p.poseTag);
+        size_t used=0;
+        for(auto& x:recent)used+=x.bytes.capacity()+x.basis.capacity();
         for(auto& r:p.rows){
-            recent.remove_if([&](auto& x){return x.buffer==p.vb&&x.offset==r.mesh->vertexOffset;});
-            if(r.last==r.mesh->neutral||r.last.size()>(4u<<20))continue;
-            recent.push_front({p.vb,r.mesh->vertexOffset,std::move(r.last),r.mesh->neutral});
-            while(recent.size()>8)recent.pop_back();
+            if(r.last==r.mesh->neutral||r.last.size()!=r.mesh->neutral.size())continue;
+            recent.push_front({p.poseTag,r.mesh->vertexOffset,std::move(r.last),r.mesh->neutral});
+            used+=recent.front().bytes.capacity()+recent.front().basis.capacity();
+            while(recent.size()>256||used>(64ull<<20)){
+                used-=recent.back().bytes.capacity()+recent.back().basis.capacity();
+                recent.pop_back();
+            }
         }
     }
     bool known(const Part& p,const Part& old,const Region& row){
@@ -224,7 +251,9 @@ struct Runtime : Driver {
         if(p.vb==old.vb)for(auto& r:old.rows)
             if(r.mesh->vertexOffset==offset&&r.mesh->neutral==row.mesh->neutral&&
                (r.last==row.last||r.scratch==row.last))return true;
-        for(auto& x:recent)if(x.buffer==p.vb&&x.offset==offset&&x.basis==row.mesh->neutral&&x.bytes==row.last)return true;
+        const auto tag=PoseTag::read(p.vb.Get());
+        if(tag)for(const auto& x:recent)
+            if(x.tag==tag&&x.offset==offset&&x.basis==row.mesh->neutral&&x.bytes==row.last)return true;
         return false;
     }
     void status(const std::wstring& s){
@@ -345,7 +374,8 @@ struct Runtime : Driver {
                 row.upload=gpu.buffer(n,D3D12_HEAP_TYPE_UPLOAD);row.readback=gpu.buffer(n,D3D12_HEAP_TYPE_READBACK);
                 ++renderer.basisReads;row.last=row.checkedRead(gpu,vb.Get(),[&]{return valid(index,candidate);});
                 check(row.last==mesh.neutral||known(candidate,old,row),"GPU basis differs from installed MOD3");
-                log(std::string(e.path)+" row="+std::to_string(mesh.ordinal)+" vertices="+std::to_string(mesh.count)+" keys="+std::to_string(mesh.keys.size()-1)+" gpuBasisCRC="+std::to_string(crc32(row.last))+" fileBasisCRC="+std::to_string(row.basisCRC));
+                log(std::string(e.path)+" row="+std::to_string(mesh.ordinal)+" vertices="+std::to_string(mesh.count)+" keys="+std::to_string(mesh.keys.size()-1)+" gpuBasisCRC="+std::to_string(crc32(row.last))+" fileBasisCRC="+std::to_string(row.basisCRC)+
+                    (mesh.normalMode?" normalMode="+std::to_string(mesh.normalMode):""));
                 candidate.rows.push_back(std::move(row));
             }
             if(isolate){
@@ -357,8 +387,8 @@ struct Runtime : Driver {
                 if(!restore.empty()){
                     gpu.batch(restore,[&]{return valid(index,candidate);});
                     for(auto& row:candidate.rows)row.last=row.mesh->neutral;
-                    if(old.vb==vb)for(auto& r:old.rows){r.last=r.mesh->neutral;r.points.reset();r.evaluated=false;}
-                    recent.remove_if([&](auto& x){return x.buffer==vb;});
+                    if(old.vb==vb)for(auto& r:old.rows){r.last=r.mesh->neutral;r.clearMirrorPose();r.evaluated=false;}
+                    forget(PoseTag::read(vb.Get()));
                 }
                 if(waitingForRenderer(slot,candidate,now))return;
                 candidate.source=vb;
@@ -387,6 +417,7 @@ struct Runtime : Driver {
             }
         }
         check(valid(index,candidate),"candidate expired");
+        if(!candidate.isolated&&candidate.vb)candidate.poseTag=PoseTag::mount(candidate.vb.Get());
         if(slot.retry.failures)log("slot "+std::to_string(index)+" recovered");
         if(old.vb!=candidate.vb&&old.vb!=candidate.source)remember(old);
         old=std::move(candidate);++slot.epoch;slot.ready=true;slot.retry.clear();slot.lastAudit=0;

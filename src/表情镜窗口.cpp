@@ -193,6 +193,30 @@ struct Session {
             dxcheck(r.ctx->Map(reading.Get(),0,D3D11_MAP_READ,0,&data),"probe read");
             auto crc=crc32({static_cast<const uint8_t*>(data.pData),desc.ByteWidth});
             r.ctx->Unmap(reading.Get(),0);
+            if(stream.key.dynamicNormals){
+                // Opt-in verification only. Read the interleaved DX11 stream,
+                // including skinning/UV bytes, after the renderer has drawn it.
+                auto streamBuffer=stream.mesh->appearance.Get();
+                streamBuffer->GetDesc(&desc);
+                desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+                const auto& layout=stream.dynamicAppearance;
+                check(snapshot.shading&&desc.ByteWidth==layout.size()*sizeof(Appearance),"probe layout");
+                ComPtr<ID3D11Buffer> shade;
+                dxcheck(r.device->CreateBuffer(&desc,nullptr,&shade),"probe appearance");
+                r.ctx->CopyResource(shade.Get(),streamBuffer);
+                std::vector<uint64_t> packed(layout.size());
+                dxcheck(r.ctx->Map(shade.Get(),0,D3D11_MAP_READ,0,&data),"probe shading");
+                const auto actual=static_cast<const Appearance*>(data.pData);
+                bool intact=!memcmp(actual,layout.data(),desc.ByteWidth);
+                for(size_t j=0;j<packed.size();++j){
+                    memcpy(&packed[j],actual[j].n,4);
+                    memcpy(reinterpret_cast<uint8_t*>(&packed[j])+4,actual[j].tangent,4);
+                }
+                r.ctx->Unmap(shade.Get(),0);
+                trace<<now<<" shading serial="<<f.serial<<" slot="<<stream.key.slot<<" row="<<stream.key.row
+                     <<" sent="<<shadingCRC(*snapshot.shading)<<" d3d11="<<shadingCRC(packed)
+                     <<" intact="<<intact<<" verified="<<snapshot.verified<<std::endl;
+            }
             trace<<now<<" draw serial="<<f.serial<<" epoch="<<snapshot.epoch<<" generation="<<f.generation
                  <<" revision="<<f.revision<<" mode="<<codes[int(f.mode)]<<" L="<<f.left<<" R="<<f.right<<" A="<<f.jaw
                  <<" slot="<<stream.key.slot<<" row="<<stream.key.row<<" sent="<<positionsCRC(*snapshot.points)<<" d3d11="<<crc<<" verified="<<snapshot.verified<<" view="<<camera.view

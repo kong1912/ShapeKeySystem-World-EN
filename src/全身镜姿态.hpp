@@ -12,6 +12,7 @@ struct Matrix {float a[4][4];};
 struct KeyedMesh {
     unsigned slot{},row{},vertices{},stride{};
     uint32_t basis{};
+    bool dynamicNormals{};
     bool operator==(const KeyedMesh&)const=default;
 };
 struct Outfit {

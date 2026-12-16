@@ -17,8 +17,8 @@
                     neutral.push_back(r.stage(p.vb.Get(),r.mesh->neutral));
                 }
                 if(!neutral.empty())gpu.batch(neutral,[&]{return valid(i,p);});
-                for(auto& r:p.rows){r.last=r.mesh->neutral;r.evaluated=false;r.points.reset();}
-                recent.remove_if([&](auto& x){return x.buffer==p.vb;});
+                for(auto& r:p.rows){r.last=r.mesh->neutral;r.evaluated=false;r.clearMirrorPose();}
+                forget(p.poseTag);
                 ++neutralized;
             }catch(const std::exception& ex){
                 if(gpu.broken||valid(i,p))s.failed(GetTickCount64(),ex.what(),i);
@@ -98,7 +98,7 @@
         checks.clear();
         for(auto& t:updates){
             auto& r=*t.row;auto& s=t.slot();auto& p=s.active;
-            r.last.swap(r.scratch);r.points.reset();r.serial=++writes;
+            r.last.swap(r.scratch);r.clearMirrorPose();r.serial=++writes;
             auto k=size_t(&r-p.rows.data());
             if(k<p.routes.size())p.routes[k].bindings->submitted.store(r.serial,std::memory_order_release);
             const bool edit=s.auditRevision!=t.revision;
@@ -123,7 +123,8 @@
                 if(mirror::showing()&&(r.mesh->lod&1u)){
                     localFrame.audited[t.index]=&r;
                     log("mirror dx12 tick="+std::to_string(tick)+" upload="+std::to_string(r.serial)+" slot="+std::to_string(t.index)+" row="+std::to_string(r.mesh->ordinal)+" revision="+std::to_string(t.revision)+" generation="+std::to_string(generation)+
-                        " epoch="+std::to_string(s.epoch)+" xyz="+std::to_string(mirror::positionsCRC(*mirror::positions(actual,r.mesh->stride))));
+                        " epoch="+std::to_string(s.epoch)+" xyz="+std::to_string(mirror::positionsCRC(*mirror::positions(actual,r.mesh->stride)))+
+                        (r.mesh->normalMode?" shading="+std::to_string(mirror::shadingCRC(*mirror::shadingStream(actual,r.mesh->stride))):""));
                 }
             }catch(const std::exception& ex){
                 if(!gpu.broken&&!stillEquipped(t.index,s.active.id))s.changed();

@@ -9,6 +9,7 @@ using Points=std::vector<Vec3>;
 struct ShapePose {
     std::shared_ptr<const Points> points;
     uint64_t epoch{},verified{};
+    std::shared_ptr<const std::vector<uint64_t>> shading;
 };
 struct Frame {
     uint64_t serial{},generation{},revision{},created{};
@@ -49,12 +50,21 @@ inline std::shared_ptr<const Points> positions(const Bytes& bytes,unsigned strid
     for(size_t i=0;i<out->size();++i)memcpy((*out)[i].data(),bytes.data()+i*stride,12);
     return out;
 }
+inline std::shared_ptr<const std::vector<uint64_t>> shadingStream(const Bytes& bytes,unsigned stride){
+    check(stride>=20&&bytes.size()%stride==0&&bytes.size()/stride<=65535,"invalid normal stream");
+    auto out=std::make_shared<std::vector<uint64_t>>(bytes.size()/stride);
+    for(size_t i=0;i<out->size();++i)memcpy(&(*out)[i],bytes.data()+i*stride+12,8);
+    return out;
+}
+inline uint32_t shadingCRC(const std::vector<uint64_t>& data){
+    return crc32({reinterpret_cast<const uint8_t*>(data.data()),data.size()*sizeof(uint64_t)});
+}
 inline uint32_t positionsCRC(const Points& points){
     return crc32({reinterpret_cast<const uint8_t*>(points.data()),points.size()*sizeof(Vec3)});
 }
 struct Publisher {
     uint64_t serial{};
-    // Positions are immutable and shared across consecutive frames until the next
+    // Positions and shading are immutable and shared across consecutive frames until the next
     // completed upload. Repeated skeleton/lighting updates never re-evaluate keys.
     void push(Link& link,std::vector<ShapePose> shapes,const Weights* values,
               uint64_t generation,uint64_t revision,Mode mode,Body&& body) {
@@ -65,7 +75,8 @@ struct Publisher {
             const auto& shape=shapes[i];
             const auto& k=body.outfit->keyed[i];
             if(k.slot>=slots||k.row>=body.outfit->pieces[k.slot].rows||!shape.points||
-               shape.points->size()!=k.vertices||!k.vertices){
+               shape.points->size()!=k.vertices||!k.vertices||
+               (k.dynamicNormals&&(!shape.shading||shape.shading->size()!=k.vertices))){
                 link.latest.store({});return;
             }
         }

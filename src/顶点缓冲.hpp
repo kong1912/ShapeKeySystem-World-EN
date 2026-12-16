@@ -106,6 +106,8 @@ struct Region {
     Bytes last,scratch;
     // Captured lazily after the DX12 fence for local, visible mirror rows only.
     std::shared_ptr<const std::vector<Vec3>> points;
+    std::shared_ptr<const std::vector<uint64_t>> shading;
+    void clearMirrorPose(){points.reset();shading.reset();}
     uint32_t basisCRC{};
     uint64_t serial{},auditSerial{},auditAt{};
     uint32_t auditCRC{};

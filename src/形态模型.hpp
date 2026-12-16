@@ -41,15 +41,18 @@ inline uint32_t crc32(std::span<const uint8_t> data) {
     uint32_t c=~0u; for(uint8_t v:data) c=(c>>8)^table[(c^v)&255]; return ~c;
 }
 struct Delta {uint32_t index; Vec3 v;};
+struct NormalTarget {uint32_t index; int8_t xyz[3];};
 struct Key {
     std::string name; uint32_t parent; int32_t mask; float frame, low, high, value;
     uint8_t curve, mute; std::vector<Delta> rows;
+    bool staticNormals{}; std::vector<NormalTarget> normals;
 };
 struct Mesh {
     std::string materialName;
     uint64_t vertexOffset{};
     uint32_t ordinal{}, count{}, stride{}, lod{}, sub{}, first{}, indices{}; int32_t base{};
     bool relative{}; float time{}; Bytes neutral; std::vector<std::vector<float>> masks; std::vector<Key> keys;
+    uint8_t normalMode{};
 };
 struct Model {std::vector<Mesh> meshes;};
 // A v237 mesh is named for display by the material it references. Missing optional
@@ -79,7 +82,8 @@ inline Model decodeModel(std::span<const uint8_t> b,bool maskedNpc=false) {
     if(memcmp(b.data()+tail+24,"MHWKEYS\0",sig)!=0)return {};
     check(sig==8,"truncated MHWKEYS signature");
     Reader r{b,size_t(tail+32)};
-    check(r.get<uint32_t>()==1,"unsupported MHWKEYS version");
+    const auto version=r.get<uint32_t>();
+    check(version==1||version==2,"unsupported MHWKEYS version");
     const auto size=r.get<uint64_t>(); const auto hash=r.get<uint32_t>();
     check(size==b.size()-r.pos && crc32(b.subspan(r.pos))==hash,"invalid MHWKEYS length or checksum");
     const auto records=r.get<uint32_t>(); check(records<=n,"bad shape mesh count");
@@ -98,6 +102,10 @@ inline Model decodeModel(std::span<const uint8_t> b,bool maskedNpc=false) {
         for(uint32_t i=0;i<m.indices;++i) {const auto idx=at<uint16_t>(b,ib+2ull*(uint64_t(m.first)+i)); check(idx>=m.sub && idx-m.sub<m.count,"invalid model index");}
         for(auto& other:model.meshes)check(m.vertexOffset+m.neutral.size()<=other.vertexOffset||
             other.vertexOffset+other.neutral.size()<=m.vertexOffset,"overlapping shape meshes");
+        if(version==2){
+            m.normalMode=r.get<uint8_t>();
+            check(m.normalMode<=2 && (!m.normalMode||m.stride>=20),"invalid morph normal mode");
+        }
         std::set<std::string> maskNames,keyNames;
         for(uint32_t i=0;i<masks;++i) {
             check(maskNames.insert(r.name()).second,"duplicate mask"); auto& mask=m.masks.emplace_back(); mask.reserve(m.count);
@@ -112,6 +120,24 @@ inline Model decodeModel(std::span<const uint8_t> b,bool maskedNpc=false) {
             k.rows.reserve(rows);
             for(uint32_t j=0;j<rows;++j) { Delta d; d.index=r.get<uint32_t>(); check(d.index<m.count && (!j||d.index>k.rows.back().index),"bad delta index");
                 for(float& x:d.v)x=r.number(); k.rows.push_back(d); }
+            if(version==2){
+                const auto fixed=r.get<uint8_t>();
+                auto count=r.get<uint32_t>();
+                check(fixed<=1 && count<=m.count && count<=(b.size()-r.pos)/7 &&
+                      (!count||(i&&m.normalMode&&!fixed)),"invalid normal count");
+                k.staticNormals=fixed!=0;
+                k.normals.reserve(count);
+                for(uint32_t j=0;j<count;++j){
+                    NormalTarget t{}; t.index=r.get<uint32_t>();
+                    check(t.index<m.count && (!j||t.index>k.normals.back().index),"invalid normal index");
+                    int largest=0;
+                    for(auto& x:t.xyz){
+                        x=r.get<int8_t>();largest=std::max(largest,std::abs(int(x)));
+                    }
+                    check(largest>=70&&largest<=127,"invalid normal vector");
+                    k.normals.push_back(t);
+                }
+            }
             m.keys.push_back(std::move(k));
         }
         model.meshes.push_back(std::move(m));
@@ -132,6 +158,56 @@ inline void apply(Bytes& vb, const Mesh& m, const Key& key, int mask, float weig
         memcpy(p,v.data(),12);
     }
 }
+// Only MHWKEYS v2 binds extra channels. Accumulate in float before quantizing
+// once, preserving both signed-byte padding and tangent handedness.
+namespace morph {
+inline float dot(Vec3 a,Vec3 b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+inline bool normalize(Vec3& v){
+    const float d=dot(v,v);
+    if(!(d>1e-12f)||!std::isfinite(d))return false;
+    const float inv=1.f/std::sqrt(d);
+    for(auto& x:v)x*=inv;
+    return true;
+}
+inline Vec3 direction(const void* p){
+    int8_t xyz[3];std::memcpy(xyz,p,3);
+    Vec3 v{float(xyz[0]),float(xyz[1]),float(xyz[2])};
+    normalize(v);return v;
+}
+inline void pack(uint8_t* p,const Vec3& v){
+    for(int i=0;i<3;i++)p[i]=uint8_t(int(std::round(std::clamp(v[i],-1.f,1.f)*127.f)));
+}
+inline void applyNormals(std::vector<Vec3>& offsets,const Mesh& m,const Key& key,int mask,float weight){
+    if(!weight||key.staticNormals||key.normals.empty())return;
+    if(offsets.empty())offsets.resize(m.count);
+    for(const auto& t:key.normals){
+        const float w=weight*(mask<0?1.f:m.masks[mask][t.index]);
+        if(!w)continue;
+        const Vec3 base=direction(m.neutral.data()+t.index*m.stride+12);
+        const Vec3 goal=direction(t.xyz);
+        for(int c=0;c<3;c++)offsets[t.index][c]+=w*(goal[c]-base[c]);
+    }
+}
+inline void finish(Bytes& vb,const Mesh& m,const std::vector<Vec3>& offsets){
+    for(size_t i=0;i<offsets.size();++i){
+        auto d=offsets[i];
+        if(dot(d,d)<1e-12f)continue;
+        auto p=vb.data()+i*m.stride+12;
+        auto n=direction(p),t=direction(p+4);
+        for(int c=0;c<3;c++)n[c]+=d[c];
+        if(!normalize(n))continue;
+        pack(p,n);
+        if(!std::memcmp(p,m.neutral.data()+i*m.stride+12,3))continue;
+        const float along=dot(n,t);
+        for(int c=0;c<3;c++)t[c]-=n[c]*along;
+        if(!normalize(t)){
+            t=std::abs(n[0])<.8f?Vec3{0,n[2],-n[1]}:Vec3{-n[2],0,n[0]};
+            normalize(t);
+        }
+        pack(p+4,t);
+    }
+}
+}
 inline float effectiveWeight(const Key& k,const Weights& weights,const std::set<std::string>* enabled){
     if(k.mute&&(!enabled||!enabled->contains(k.name)))return 0;
     auto it=weights.find(k.name);
@@ -139,18 +215,24 @@ inline float effectiveWeight(const Key& k,const Weights& weights,const std::set<
 }
 inline void evaluateInto(Bytes& vb,const Mesh& m,const Weights& weights,float time,const std::set<std::string>* enabled){
     vb=m.neutral;
+    std::vector<Vec3> normals;
+    auto blend=[&](const Key& key,int mask,float w,bool shade=true){
+        apply(vb,m,key,mask,w);
+        if(shade&&m.normalMode)morph::applyNormals(normals,m,key,mask,w);
+    };
     if(m.relative) {
         for(size_t i=1;i<m.keys.size();++i) {
             const auto& k=m.keys[i];float w=effectiveWeight(k,weights,enabled);
             if(!w||k.parent==i)continue;
-            apply(vb,m,k,k.mask,w); apply(vb,m,m.keys[k.parent],k.mask,-w);
+            blend(k,k.mask,w,!k.staticNormals);
+            blend(m.keys[k.parent],k.mask,-w,!k.staticNormals);
         }
     } else {
         const auto& ks=m.keys;
         // Blender 4.3 absolute interpolation includes muted keyframes.
         check(std::isfinite(time),"invalid evaluation time");
         if(time<=ks.front().frame)return;
-        if(time>=ks.back().frame){apply(vb,m,ks.back(),-1,1);return;}
+        if(time>=ks.back().frame){blend(ks.back(),-1,1);morph::finish(vb,m,normals);return;}
         auto hi=std::upper_bound(ks.begin(),ks.end(),time,[](float t,const Key& k){return t<k.frame;});
         const size_t j=hi-ks.begin(),i=j-1;
         float t=(time-ks[i].frame)/(ks[j].frame-ks[i].frame), t2=t*t,t3=t2*t;
@@ -161,8 +243,9 @@ inline void evaluateInto(Bytes& vb,const Mesh& m,const Weights& weights,float ti
         };
         auto left=coeff(ks[i].curve),right=coeff(ks[j].curve);
         size_t indices[]={i?i-1:0,i,j,std::min(j+1,ks.size()-1)};
-        for(int c=0;c<4;++c)apply(vb,m,ks[indices[c]],-1,(1-t)*left[c]+t*right[c]);
+        for(int c=0;c<4;++c)blend(ks[indices[c]],-1,(1-t)*left[c]+t*right[c]);
     }
+    morph::finish(vb,m,normals);
 }
 inline Bytes evaluate(const Mesh& m,const Weights& w,float time,const std::set<std::string>* enabled=nullptr){
     Bytes vb;evaluateInto(vb,m,w,time,enabled);return vb;
