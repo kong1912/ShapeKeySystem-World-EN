@@ -29,7 +29,7 @@ void drawHubPanel(HDC dc,RECT invalid){
                (a.narrowHeader()?L"存档":L"存档预览"):(a.narrowHeader()?L"装备":L"当前装备"),smallFont,tone.muted);
         glyph(dc,Glyph::Book,px(x),px(42),px(15),tone.muted);
         if(activeTab!=TabFace)
-            textAt(x+20,37,right-x-20,25,L"上方为本机装备和表情镜，下方可切换编辑对象",smallFont,tone.muted);
+            textAt(x+20,37,right-x-20,25,L"下方可切换编辑角色，表情镜只显示我的猎人",smallFont,tone.muted);
         else textAt(x+20,37,a.narrowHeader()?28:55,25,a.narrowHeader()?L"方案":L"角色方案",smallFont,tone.muted);
         line(dc,0,px(69),px(a.width+1),px(69),tone.ochre);
     }

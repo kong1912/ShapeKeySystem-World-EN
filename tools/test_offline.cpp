@@ -5,6 +5,7 @@
 #include "平台接入.hpp"
 #include "NPC身份.hpp"
 #include "面捕转接.hpp"
+#include "编辑角色.hpp"
 #include <roapi.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
@@ -114,6 +115,37 @@ void cinematicTest() {
     std::cout << "PASS cinematic NPC identity, owner and lifetime\n";
 }
 
+void pickerTest() {
+    using namespace sks::picker;
+    std::string_view previous;
+    for(auto& item:names){
+        check(item.id>previous&&item.id.starts_with("npc")&&!item.title.empty(),"ordered npc ids");
+        check(npcName(unsigned(std::stoi(std::string(item.id.substr(3)))))==item.title,"name index");
+        previous=item.id;
+    }
+    check(std::size(names)>=122&&npcName(708)==L"酒场的活动接待员"&&npcName(714)==L"酒场的船员","gathering hub");
+    std::vector<Choice> rows;
+    auto add=[&](uint32_t kind,uint32_t npc,uint32_t slot=UINT_MAX){
+        auto& c=rows.emplace_back();
+        c.actor.kind=kind;c.actor.npc=npc;c.actor.slot=slot;c.actor.target.id=rows.size();
+        c.actor.keyCount=501;c.separators=12;
+        c.models={"pl/f_equip/pl106_0000/arm/mod/f_arm106_0000"};
+    };
+    add(WSK_NPC,713);add(WSK_NPC,713);add(WSK_NPC,2);add(WSK_CINEMATIC,2);
+    add(WSK_PEER,0,5);add(WSK_PREVIEW,0);add(WSK_LOCAL,0);
+    arrange(rows);
+    check(rows[0].name==L"我的猎人"&&rows[1].name==L"选档猎人"&&rows[2].name==L"队友 6","actor order");
+    check(rows[3].name==L"接待员"&&rows[6].name==L"过场 · 接待员","separate CG");
+    check(rows[4].name!=rows[5].name&&rows[4].actor.target.id==1,"distinguish instances");
+    check(rows[4].outfit==L"浴场"&&rows[4].count==L"489 个键","keys and costume");
+    rows[0].models.push_back("pl/f_equip/pl105_0000/body/mod/f_body105_0000");
+    rows[1].models={"plugins/worldmakeover/cache/unknown"};
+    rows[2].actor.keyCount=rows[2].times=1;rows[2].separators=0;
+    arrange(rows);
+    check(rows[0].outfit==L"混搭"&&rows[1].outfit==L"未知装备"&&rows[2].count==L"1 条时间轴","mixed and unknown");
+    check(npcName(999)==L"未命名角色 999","unknown NPC");
+    std::cout<<"PASS Chinese picker, NPC names, duplicate instances, scene role, peer slot, outfit and key counts\n";
+}
 void namesTest(const fs::path& output) {
     winrt::init_apartment();
     labels::moduleHandle=GetModuleHandleW(nullptr);
@@ -332,7 +364,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
+        pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;
     } catch (const std::exception& e) {

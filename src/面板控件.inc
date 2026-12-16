@@ -306,6 +306,9 @@ LRESULT CALLBACK paintControl(HWND control,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
                 if(box.cx>t.right-t.left)selected=buttonFont;
             }
             type(dc,t,s,selected,enabled?tone.ink:tone.soft);
+        }else if(id==studio::Who){
+            auto view=reinterpret_cast<studio::View*>(GetWindowLongPtrW(GetParent(control),GWLP_USERDATA));
+            if(view)view->drawActor(dc,t,UINT(n),false,false);
         }else type(dc,t,s,font,enabled?tone.ink:tone.soft);
         int x=r.right-px(14),y=(r.bottom+r.top)/2;
         line(dc,x-px(4),y-px(2),x,y+px(2),tone.muted);line(dc,x,y+px(2),x+px(5),y-px(3),tone.muted);

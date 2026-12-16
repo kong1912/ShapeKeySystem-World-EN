@@ -4,7 +4,7 @@
 
 **正式版 1.0.3**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.3/ShapeKeySystem-World-v1.0.3.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
 
-> **主分支开发中**　已获原作者许可，内置 [RE 形态键项目的中文译名库](THIRD_PARTY_NOTICES.md)，支持中文、原名和双语显示，无需另装 REFramework。新增表情、捏脸、键组、条件规则、动画、驱动、面捕和预设管理分页，以及可选的插件联动接口。已发布的 1.0.3 安装包不含这些功能。详见 [面板用法和预设示例](sdk/组合编辑.md) 与 [插件接入说明](sdk/接入说明.md)。
+> **主分支开发中**　已获原作者许可，内置 [RE 形态键项目的中文译名库](THIRD_PARTY_NOTICES.md)，支持中文、原名和双语显示，无需另装 REFramework。新增表情、捏脸、键组、条件规则、动画、驱动、面捕和预设管理分页，以及可选的插件联动接口。「编辑角色」按中文名列出 NPC，并显示带形态键的装备和键数。已发布的 1.0.3 安装包不含这些功能。详见 [面板用法和预设示例](sdk/组合编辑.md) 与 [插件接入说明](sdk/接入说明.md)。
 
 适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader 和 DirectX 12。
 

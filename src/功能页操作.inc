@@ -94,7 +94,7 @@ void makeTrack(){
     appendAction(line+"\n");
 }
 void sampleAnimation(int id){
-    if(index(Who)<0||actors.at(index(Who)).kind>WSK_PREVIEW){
+    if(index(Who)<0||actors.at(index(Who)).actor.kind>WSK_PREVIEW){
         status(L"动画示例供本机和选档角色预览");return;
     }
     std::vector<std::string_view> raw;
@@ -127,7 +127,7 @@ void sampleAnimation(int id){
 void mapping(bool all){
     S rows,params=" "+number(numeric(Gain))+" "+number(numeric(Bias))+" "+number(numeric(Smooth))+"\n";
     if(all){
-        if(index(Who)<0||actors.at(index(Who)).kind>WSK_PREVIEW){
+        if(index(Who)<0||actors.at(index(Who)).actor.kind>WSK_PREVIEW){
             status(L"手机面捕只连接本机或选档角色");return;
         }
         std::vector<std::string_view> raw;

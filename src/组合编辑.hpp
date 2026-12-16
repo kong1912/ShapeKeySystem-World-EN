@@ -4,6 +4,7 @@
 #include <commdlg.h>
 #include "面板外观.hpp"
 #include "键名提示.hpp"
+#include "编辑角色.hpp"
 #pragma comment(lib,"comdlg32.lib")
 
 namespace sks::combo::studio {
@@ -54,11 +55,35 @@ struct Memory {W text,group,option,title;bool dirty{};};
 struct View:std::enable_shared_from_this<View> {
     S preferredKey,preferredMesh;int preferredPart=-1;
     HWND w{};HFONT font{};HBRUSH bg{};int dpi=96;
-    std::vector<WSK_Actor> actors;std::vector<WSK_Key> keys;std::vector<WSK_Entry> entries;
+    std::vector<picker::Choice> actors;std::vector<WSK_Key> keys;std::vector<WSK_Entry> entries;
     std::vector<U> visible;
     std::vector<labels::Title> titles;
     std::shared_ptr<const labels::Bank> bank;
-    labels::Tooltip tooltip;
+    labels::Tooltip tooltip,actorTip;
+    HWND actorPopup{};
+    W actorHint;
+    void attachActorTips(){
+        COMBOBOXINFO info{sizeof(info)};
+        if(GetComboBoxInfo(h(Who),&info)&&info.hwndList){
+            actorPopup=info.hwndList;
+            actorTip.attach(w,actorPopup,tooltip.window);
+        }
+        TOOLINFOW ti{sizeof(ti)};ti.hwnd=w;ti.uFlags=TTF_IDISHWND|TTF_SUBCLASS|TTF_TRANSPARENT;
+        ti.uId=UINT_PTR(h(Who));ti.lpszText=LPSTR_TEXTCALLBACKW;
+        SendMessageW(tooltip.window,TTM_ADDTOOLW,0,LPARAM(&ti));
+    }
+    bool actorInfo(LPARAM param){
+        auto info=reinterpret_cast<NMTTDISPINFOW*>(param);
+        if(info->hdr.code!=TTN_GETDISPINFOW)return false;
+        if(info->hdr.idFrom==UINT_PTR(h(Who))){
+            auto i=U(index(Who));
+            actorHint=i<actors.size()?actors[i].hint():L"选择要编辑的角色";
+            info->lpszText=actorHint.data();return true;
+        }
+        return actorPopup&&actorTip.notify(param,actorPopup,[&](size_t i){
+            return i<actors.size()?actors[i].hint():W{};
+        });
+    }
     int displayMode=-1;
     void updateTitles(){
         bank=labels::shared.load();titles.clear();titles.reserve(keys.size());
@@ -97,7 +122,8 @@ struct View:std::enable_shared_from_this<View> {
         auto field=[&](int id,const wchar_t* text){child(id,L"EDIT",text,WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL);};
         auto btn=[&](int id,const wchar_t* text){child(id,L"BUTTON",text,BS_OWNERDRAW|WS_TABSTOP);};
         for(int id:{Who,Config,Groups,Options,Curve,Signal,Scope,Loop,Combine})
-            child(id,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL);
+            child(id,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL|
+                (id==Who?CBS_OWNERDRAWFIXED|CBS_HASSTRINGS:0));
         child(List,L"LISTBOX",L"",LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_BORDER|WS_VSCROLL|WS_TABSTOP);
         for(int id:{Weight,Inputs}){
             child(id,TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP);
@@ -115,7 +141,7 @@ struct View:std::enable_shared_from_this<View> {
         add(Loop,L"播放后保持");add(Loop,L"循环往返");add(Combine,L"同时满足");add(Combine,L"任一满足");
         for(int i:{Curve,Loop,Scope,Combine})msg(i,CB_SETCURSEL,i==Curve||i==Loop?1:0);
         btn(Speech,L"说话示例");btn(Meal,L"进食示例");
-        tooltip.attach(w,h(List));btn(NameMode,L"中文");btn(Refresh,L"刷新");btn(Scan,L"重扫");btn(Select,L"切换");btn(Load,L"读入草稿");
+        tooltip.attach(w,h(List));attachActorTips();btn(NameMode,L"中文");btn(Refresh,L"刷新");btn(Scan,L"重扫");btn(Select,L"切换");btn(Load,L"读入草稿");
         btn(Take,L"收回所有来源");btn(Apply,L"设定");btn(Initial,L"初始值");btn(Follow,L"恢复跟随");btn(All,L"清除试调");
         btn(Label,L"加入别名与备注");btn(Map,L"添加映射");btn(Rule,L"新建规则");btn(ExtraRule,L"追加条件");
         btn(StartRec,L"录制选中键");btn(Poke,L"按住互动");btn(Track,L"生成轨道");btn(AutoMap,L"自动匹配");
@@ -176,11 +202,12 @@ struct View:std::enable_shared_from_this<View> {
     }
     void loadActor(){
         int cur=index(Who);
-        U preserve=selected()&&cur>=0&&cur<int(actors.size())&&actors[cur].target.id==target.id?selected()->id:0;
-        bool switching=cur<0||cur>=int(actors.size())||target.id!=actors[cur].target.id;
-        target=cur>=0&&cur<int(actors.size())?actors[cur].target:WSK_Target{};
+        auto next=cur>=0&&cur<int(actors.size())?actors[cur].actor.target:WSK_Target{};
+        bool switching=next.id!=target.id||next.revision!=target.revision;
+        U preserve=!switching&&selected()?selected()->id:0;
+        target=next;
         if(switching&&target.id){
-            int kind=actors[cur].kind;
+            int kind=actors[cur].actor.kind;
             if(value(Doc).empty())msg(Scope,CB_SETCURSEL,kind==WSK_CINEMATIC?3:kind==WSK_NPC?2:kind==WSK_PEER?1:0);
         }
         keys.clear();entries.clear();msg(Config,CB_RESETCONTENT);msg(Groups,CB_RESETCONTENT);
@@ -190,7 +217,7 @@ struct View:std::enable_shared_from_this<View> {
         }
         updateTitles();filter();
         if(preserve)for(U i=0;i<visible.size();++i)if(keys[visible[i]].id==preserve){msg(List,LB_SETCURSEL,i);selectKey();break;}
-        if(target.id&&!preferredKey.empty()&&actors[cur].kind<=WSK_PREVIEW){
+        if(target.id&&!preferredKey.empty()&&actors[cur].actor.kind<=WSK_PREVIEW){
             for(U i=0;i<visible.size();++i){
                 auto& k=keys[visible[i]];
                 if(k.part==preferredPart&&preferredMesh==k.signature&&preferredKey==k.name){
@@ -206,22 +233,35 @@ struct View:std::enable_shared_from_this<View> {
         }
         msg(Config,CB_SETCURSEL,select);msg(Groups,CB_SETCURSEL,0);
         if(target.id){
-            auto& a=actors[cur];
-            status(L"已连接  ·  "+std::to_wstring(keys.size())+L" 项  ·  "+(*a.preset?L"当前预设  "+wide(a.preset):L"可直接试调或导入预设"));
-        }else status(actors.empty()?L"等待带形态键的装备，可先导入预设":L"请在上方选择编辑对象");
+            auto& choice=actors[cur];auto& a=choice.actor;
+            status(choice.name+L"  ·  "+choice.count+(*a.preset?L"  ·  "+wide(a.preset):L""));
+        }else status(actors.empty()?L"等待带形态键的装备，可先导入预设":L"请在上方选择编辑角色");
         options();
     }
     void refresh(){
         std::error_code ec;
         sampleFiles=fs::is_directory(service().dir.parent_path()/L"builtin/animations",ec);
-        seen=apiRevision();int n=enumerate(nullptr,0);actors.resize(std::max(0,n));
-        if(n>0&&enumerate(actors.data(),n)!=n){seen=0;return;}
-        msg(Who,CB_RESETCONTENT);int sel=-1;
-        for(auto& a:actors){
-            W label=a.kind==WSK_PREVIEW?L"选档":a.kind==WSK_LOCAL?L"猎人":a.kind==WSK_PEER?L"队友 "+std::to_wstring(a.slot+1):
-                (a.kind==WSK_NPC?L"NPC ":L"演出 ")+std::to_wstring(a.npc);
-            if(a.target.id==target.id||(!target.id&&!waitingForChoice&&sel<0&&a.kind<=WSK_PREVIEW))sel=int(msg(Who,CB_GETCOUNT));
-            add(Who,label+L"  ·  实例 "+std::to_wstring(a.target.id)+L"  ·  "+std::to_wstring(a.keyCount)+L" 项");
+        // One coherent roster snapshot. Format and measure text without the driver lock.
+        std::vector<picker::Choice> roster;
+        {
+            auto& db=service();std::lock_guard guard(db.lock);
+            db.requested=true;seen=db.running?db.revision:0;
+            if(db.running){
+                roster.reserve(db.actors.size());
+                for(auto& [_,a]:db.actors){
+                    auto& c=roster.emplace_back();c.actor=a.actor;c.models=a.models;
+                    c.separators=a.separators;c.times=a.times;
+                }
+            }
+        }
+        picker::arrange(roster);
+        SendMessageW(tooltip.window,TTM_POP,0,0);
+        msg(Who,CB_RESETCONTENT);actors=std::move(roster);int sel=-1;
+        for(auto& choice:actors){
+            auto& a=choice.actor;
+            bool same=a.target.id==target.id&&a.target.revision==target.revision;
+            if(same||(!target.id&&!waitingForChoice&&sel<0&&a.kind<=WSK_PREVIEW))sel=int(msg(Who,CB_GETCOUNT));
+            add(Who,choice.name);
         }
         if(sel<0){if(target.id)waitingForChoice=true;recordKey=0;set(StartRec,L"录制选中键");}
         msg(Who,CB_SETCURSEL,sel);loadActor();
@@ -308,7 +348,7 @@ struct View:std::enable_shared_from_this<View> {
     }
     void timer(){
         if(suspended)return;
-        if((apiRevision()!=seen||bank!=labels::shared.load()||displayMode!=skin::appearance.keyNames())&&GetCapture()!=h(Weight)&&GetCapture()!=h(Inputs))refresh();
+        if(!msg(Who,CB_GETDROPPEDSTATE)&&(apiRevision()!=seen||bank!=labels::shared.load()||displayMode!=skin::appearance.keyNames())&&GetCapture()!=h(Weight)&&GetCapture()!=h(Inputs))refresh();
         if(!target.id)return;
         keep(player,target,2000,false);
         if(auto k=selected();k&&getKey(target,k->id,k)>=0){
@@ -338,7 +378,23 @@ struct View:std::enable_shared_from_this<View> {
         if(id==Filter&&code==EN_CHANGE){filter();return;}
         if(id==Doc&&code==EN_CHANGE){dirty=true;return;}
         if(id==List&&code==LBN_SELCHANGE){selectKey();return;}
-        if(id==Who&&code==CBN_SELCHANGE){waitingForChoice=false;releaseView();loadActor();return;}
+        if(id==Who){
+            // Browsing a dropped list must not release an active preview.
+            if(code==CBN_SELENDCANCEL){
+                int previous=-1;
+                for(size_t i=0;i<actors.size();++i)if(actors[i].actor.target.id==target.id&&
+                    actors[i].actor.target.revision==target.revision)previous=int(i);
+                msg(Who,CB_SETCURSEL,previous);return;
+            }
+            if(code!=CBN_SELENDOK&&(code!=CBN_SELCHANGE||msg(Who,CB_GETDROPPEDSTATE)))return;
+            auto i=U(index(Who));if(i>=actors.size())return;
+            auto next=actors[i].actor.target;
+            if(next.id==target.id&&next.revision==target.revision)return;
+            if(locked([&](Registry& db){return db.lookup(next)?WSK_OK:WSK_STALE;})!=WSK_OK){
+                refresh();status(L"角色已离场或换装，请重新选择");return;
+            }
+            waitingForChoice=false;releaseView();loadActor();return;
+        }
         if(id==Groups&&code==CBN_SELCHANGE){options();return;}
         if(code!=BN_CLICKED)return;
         auto k=selected();
@@ -444,6 +500,7 @@ inline LRESULT CALLBACK handle(HWND hwnd,UINT m,WPARAM a,LPARAM b){
         case WM_PAINT:{PAINTSTRUCT ps{};auto dc=BeginPaint(hwnd,&ps);v->paint(dc);EndPaint(hwnd,&ps);return 0;}
         case WM_COMMAND:v->command(LOWORD(a),HIWORD(a));return 0;
         case WM_NOTIFY:
+            if(v->actorInfo(b))return 0;
             if(v->tooltip.notify(b,v->h(List),[&](size_t i){return i<v->visible.size()?v->titles[v->visible[i]].hint():L"";}))return 0;
             break;
         case WM_TIMER:v->timer();return 0;

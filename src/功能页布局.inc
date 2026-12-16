@@ -25,8 +25,8 @@ void style(int scale){
         SendMessageW(item,WM_SETFONT,(WPARAM)(id==PageTitle||id==FileTitle?heading:font),0);
         if(isBox(id)){
             msg(id,CB_SETITEMHEIGHT,WPARAM(-1),std::max(8,px(24)-6));
-            msg(id,CB_SETITEMHEIGHT,0,px(22));
-            msg(id,CB_SETDROPPEDWIDTH,px(id==Signal?310:265));
+            msg(id,CB_SETITEMHEIGHT,0,px(id==Who?27:22));
+            msg(id,CB_SETDROPPEDWIDTH,px(id==Who?410:id==Signal?310:265));
         }
     }
     SetWindowTheme(h(List),light?L"Explorer":L"DarkMode_Explorer",nullptr);
@@ -73,8 +73,8 @@ void layout(int next,int scale){
         int i=0,count=int(ids.size());
         for(int id:ids){int xx=a+(width+6)*i/count;place(id,xx,y,a+(width+6)*(i+1)/count-6-xx);i++;}
     };
-    int gap=width*48/100;
-    title(ActorLabel,L"对象",left,9,29);place(Who,left+34,9,gap-left-86);place(Refresh,gap-47,9,47);
+    int gap=width/2;
+    title(ActorLabel,L"编辑角色",left,9,52);place(Who,left+57,9,gap-left-109);place(Refresh,gap-47,9,47);
     title(PresetLabel,L"预设",gap+10,9,30);place(Config,gap+44,9,right-gap-156);
     place(Select,right-106,9,56);place(Scan,right-44,9,44);
     if(page!=Files){
@@ -178,9 +178,40 @@ void paint(HDC dc){
     skin::fill(dc,{0,rc.bottom-px(43),rc.right,rc.bottom},tone.card);
     if(page!=Files)skin::line(dc,rc.right*42/100,px(51),rc.right*42/100,rc.bottom-px(54),tone.rule);
 }
+void drawActor(HDC dc,RECT r,U i,bool open,bool selected){
+    using namespace skin;
+    const auto& c=panelColors();
+    if(open){
+        fill(dc,r,selected?c.active:c.field);
+        if(selected)fill(dc,{r.left,r.top,r.left+px(3),r.bottom},c.brass);
+        r.left+=px(10);r.right-=px(10);
+    }
+    if(i>=actors.size()){type(dc,r,L"请选择角色",font,c.muted);return;}
+    const auto& entry=actors[i];
+    auto ink=selected?c.brass:c.ink;
+    if(!open){
+        auto old=SelectObject(dc,font);SIZE a{},b{};
+        GetTextExtentPoint32W(dc,entry.name.data(),int(entry.name.size()),&a);
+        GetTextExtentPoint32W(dc,entry.outfit.data(),int(entry.outfit.size()),&b);
+        SelectObject(dc,old);
+        type(dc,r,entry.name,font,c.ink);
+        if(a.cx+b.cx+px(18)<=r.right-r.left)type(dc,r,entry.outfit,font,c.muted,DT_RIGHT);
+        return;
+    }
+    auto count=r;count.left=r.right-px(77);
+    auto outfit=r;outfit.left=r.left+px(184);outfit.right=count.left-px(7);
+    r.right=outfit.left-px(8);
+    type(dc,r,entry.name,font,ink);
+    type(dc,outfit,entry.outfit,font,selected?c.ink:c.muted);
+    type(dc,count,entry.count,font,selected?c.brass:c.muted,DT_RIGHT);
+}
 void draw(const DRAWITEMSTRUCT& d){
     using namespace skin;
     auto& c=panelColors();int id=d.CtlID;auto r=d.rcItem;
+    if(id==Who){
+        drawActor(d.hDC,r,d.itemID,!(d.itemState&ODS_COMBOBOXEDIT),d.itemState&ODS_SELECTED);
+        return;
+    }
     if(id==List){
         bool chosen=d.itemState&ODS_SELECTED;
         fill(d.hDC,r,chosen?c.active:c.field);

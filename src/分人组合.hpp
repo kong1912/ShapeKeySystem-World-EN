@@ -107,6 +107,7 @@ struct Snapshot {
     FaceValues values{};FaceMask available{};
     bool paused=false,dirty=true,needsHealth=false,needsMotion=false,active=false,tie=false;
     std::vector<S> models;
+    U separators{},times{};
     void add(const Mesh& m,U part,const S& path,T attachment,T model){
         Row row{part,m.ordinal,U(keys.size())};
         const auto sig=meshSignature(m);
@@ -115,6 +116,8 @@ struct Snapshot {
         auto push=[&](S name,float low,float high,float initial,U flags){
             check(keys.size()<32768&&utf8(sig,192)&&utf8(file,256),"catalog size");
             WSK_Key k{};
+            if(flags&WSK_ABSOLUTE)++times;
+            else if(!labels::header(name).empty()){flags|=WSK_SEPARATOR;++separators;}
             k.id=U(keys.size()+1);k.part=part;k.mesh=m.ordinal;k.lod=m.lod;k.flags=flags;
             k.attachment=attachment;k.model=model;k.status=WSK_PENDING;
             k.low=low;k.high=high;k.initial=initial;k.base=k.current=k.target=initial;
