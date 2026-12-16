@@ -14,7 +14,7 @@ World ShapeKeySystem · ShapeKeySystem-World
 | [Zydis v4.1.0](https://github.com/zyantific/zydis/releases/tag/v4.1.0) | SafetyHook 依赖 | MIT · [原文](licenses/LICENSE.Zydis) |
 | [Zycore](https://github.com/zyantific/zycore-c) 及合并源中的附带声明 | Zydis 依赖 | [内含声明](licenses/LICENSE.Zycore-Zydis-embedded) |
 | [ArmorVariantManager-World](https://github.com/moon135246/ArmorVariantManager-World) | 套装名称索引、角色识别和本机显隐数据兼容 | MIT · [原文](licenses/LICENSE.WorldDiff) |
-| [World Makeover](https://github.com/moon135246/WorldMakeover) 1.0.6 | NPC 简体中文名称索引，依据《世界》Steam 421810 的 `common/text/chr_names_chS.gmd`，与外观管理器的 `NpcNames.inc` 同源 | 索引代码与本项目使用[相同的 MIT 许可及署名](LICENSE)，游戏名词归原权利人所有 |
+| [World Makeover](https://github.com/moon135246/WorldMakeover) 1.0.6 | NPC 简体中文名称索引，依据《世界》Steam 421810 的 `common/text/chr_names_chS.gmd`，与外观管理器的 `NpcNames.inc` 同源 | 索引代码与本项目使用相同的 MIT 许可及署名，游戏名词归原权利人所有 |
 | [World Plugin Hub](https://github.com/moon135246/WorldPluginHub) SDK v1 | 可选的原生子页面注册接口 | MIT · [原文](licenses/LICENSE.WorldPluginHub) |
 
 SafetyHook 使用发行版合并源码，Zydis 采用 4.1.0 合并源码。下载地址、提交号与文件摘要保存在仓库的 `third_party/SafetyHook/dependency-lock.json`。Hub 只使用 SDK 头文件，不附带平台程序。
