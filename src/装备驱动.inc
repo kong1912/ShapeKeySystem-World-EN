@@ -61,7 +61,7 @@ struct Driver {
     ActorRef subject{};
     std::unique_ptr<npc::Found> costume;
     uint64_t encounter{},nextNpcReport{},layoutRetry{};
-    bool npcPoseReady{};
+    bool npcPoseReady{},equipmentOnly{};
     std::array<Slot,5> parts;
     std::array<bool,5> isolate{};
     Clock::time_point started{};
@@ -344,9 +344,10 @@ struct Runtime : Driver {
         if(slot.ready&&isolate==old.isolated&&old.generation==generation&&sameResource(old.id,e)&&old.model==candidate.model){
             old.reload=lastReload;old.stamp=stamp;return;
         }
-        // Unsupported faces stay in the read-only roster. Do not allocate
-        // upload buffers or a private DX12 view for a character with no input.
-        if(candidate.model&&(!subject.nonPlayer()||actor.npcPoseReady)){
+        // Only a proven equipment channel warrants preparing a faceless NPC.
+        // It must pass the same basis, isolated view and geometry checks.
+        if(candidate.model&&(!subject.nonPlayer()||actor.npcPoseReady||
+           (isolate&&std::any_of(candidate.model->meshes.begin(),candidate.model->meshes.end(),combo::hasEquipment)))){
             check(e.resource&&e.va,"waiting for keyed vertex buffer");
             auto& vb=candidate.vb;
             if(!resume)vb.Attach(retainBuffer(index,e));

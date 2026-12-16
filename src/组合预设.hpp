@@ -52,6 +52,19 @@ struct Filter {S input;float lo{},hi{};int native=-1;};
 struct Option {S name;std::vector<Channel> keys;std::vector<Filter> when;bool any=false;};
 struct Group {S name,initial;float scale=1;Transition fade;std::vector<Option> options;};
 struct Label {S category,alias,note;};
+// Keep the authored text intact. Match the entire decimal suffix, never a prefix.
+inline bool npcScope(std::string_view scope,const WSK_Actor& a){
+    if((a.kind!=WSK_NPC&&a.kind!=WSK_CINEMATIC)||!a.npc||!scope.starts_with("npc"))return false;
+    scope.remove_prefix(3);
+    U value=0;
+    for(char c:scope){
+        if(c<'0'||c>'9')return false;
+        U digit=U(c-'0');
+        if(value>(UINT32_MAX-digit)/10)return false;
+        value=value*10+digit;
+    }
+    return value==a.npc;
+}
 struct Preset {
     S name,bind,scope;
     int priority{};bool capture{};U interval{};
@@ -60,7 +73,7 @@ struct Preset {
     bool accepts(const WSK_Actor& a)const{
         return scope=="all"||(scope=="local"&&a.kind<=WSK_PREVIEW)||(scope=="peer"&&a.kind==WSK_PEER)||
             (scope=="npc"&&a.kind>=WSK_NPC)||(scope=="cinema"&&a.kind==WSK_CINEMATIC)||
-            (a.npc&&scope=="npc"+std::to_string(a.npc));
+            npcScope(scope,a);
     }
 };
 inline int nativeIndex(const S& s){for(int i=0;i<SignalCount;i++)if(s==signalSpecs[i].name)return i;return -1;}

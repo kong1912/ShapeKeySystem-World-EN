@@ -102,10 +102,14 @@ inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& re
         auto slot=a.leases.find(id);if(slot!=a.leases.end())slot->second.erase(owner);
         return WSK_OK;
     }
+    if(a.actor.status<0)return a.actor.status;
+    if(a.noFaceInput&&!a.equipment)return WSK_UNAVAILABLE;
     float value=e.value;
     if(e.op==WSK_VALUE){
         if(!id.key||id.key>a.keys.size())return WSK_NOT_FOUND;
-        auto& k=a.keys[id.key-1];value=std::clamp(value,k.low,k.high);result.matched=1;
+        auto& k=a.keys[id.key-1];
+        if(blocked(k)){result.missing=1;return WSK_UNAVAILABLE;}
+        value=std::clamp(value,k.low,k.high);result.matched=1;
     }else if(e.op==WSK_PRESET){
         if(std::none_of(a.presets.begin(),a.presets.end(),[&](auto p){return p->name==name;}))return WSK_NOT_FOUND;
         option=name;value=1;
@@ -114,7 +118,25 @@ inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& re
         auto g=named(p->groups,name);if(g==p->groups.end())return WSK_NOT_FOUND;
         if(!option.empty()){
             auto o=named(g->options,option);if(o==g->options.end())return WSK_NOT_FOUND;
-            if(auto i=a.links.find(&*o);i!=a.links.end()){result.matched=U(i->second.keys.size());result.missing=i->second.missing;}
+            if(a.noFaceInput&&a.loaded!=p){
+                // A preset and an option can arrive in the same batch, before begin().
+                for(auto& channel:o->keys){
+                    bool found=false;
+                    for(auto& k:a.keys){
+                        if(channel.key!=k.name||(channel.part>=0&&channel.part!=int(k.part))||
+                           (channel.path!="*"&&channel.path!=k.path))continue;
+                        if(channel.signature!="*"&&(channel.signature!=k.signature||(k.flags&WSK_AMBIGUOUS)||
+                           channel.path=="*"||channel.part<0))continue;
+                        if(!blocked(k)){found=true;break;}
+                    }
+                    if(found)++result.matched;else ++result.missing;
+                }
+                if(result.missing&&!result.matched)return WSK_UNAVAILABLE;
+            }else
+            if(auto i=a.links.find(&*o);i!=a.links.end()){
+                result.matched=U(i->second.keys.size());result.missing=i->second.missing+i->second.blocked;
+                if(!result.matched&&i->second.blocked)return WSK_UNAVAILABLE;
+            }
         }
         if(value<0||value>1)return WSK_INVALID;
     }else if(!(name=="combat"||name.starts_with("in."))||std::abs(value)>1e6f)return WSK_INVALID;
@@ -204,7 +226,8 @@ inline int readSignals(WSK_Target t,WSK_Signal* items,U cap)noexcept{
     });
 }
 inline const WSK_API* table(U abi,U size)noexcept{
-    static const WSK_API api{WSK_ABI,sizeof(WSK_API),127,0,
+    static const WSK_API api{WSK_ABI,sizeof(WSK_API),
+        WSK_RAW|WSK_TIME|WSK_SELECTION|WSK_LEASES|WSK_PER_ACTOR|WSK_SIGNALS|WSK_INSPECT|WSK_NPC_EQUIPMENT,0,
         sizeof(WSK_Actor),sizeof(WSK_Key),sizeof(WSK_Entry),sizeof(WSK_Edit),sizeof(WSK_Result),sizeof(WSK_Target),
         apiRevision,enumerate,list<WSK_Key>,list<WSK_Entry>,getKey,submit,
         [](const char* o,WSK_Target t,U ttl){return keep(o,t,ttl,false);},

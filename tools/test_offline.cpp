@@ -4,7 +4,7 @@
 #include "面板方案.hpp"
 #include "平台接入.hpp"
 #include "NPC身份.hpp"
-#include "面捕转接.hpp"
+#include "组合接口.hpp"
 #include "编辑角色.hpp"
 #include <roapi.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -127,6 +127,48 @@ void cinematicTest() {
     m[owner+0x4a8]=id.data; body[12+9]='3';
     check(!npc::current(s,owner,id), "reused body resource");
     std::cout << "PASS cinematic NPC identity, owner and lifetime\n";
+}
+
+void npcEquipmentTest(){
+    WSK_Actor a{};a.npc=2;
+    for(auto kind:{WSK_NPC,WSK_CINEMATIC}){
+        a.kind=kind;
+        check(combo::npcScope("npc2",a)&&combo::npcScope("npc002",a)&&combo::npcScope("npc0002",a),"NPC decimal scope");
+        for(auto s:{"npc","npc0","npc002x","npc-2","npc2.0","npc20","npc4294967298"})
+            check(!combo::npcScope(s,a),"malformed/overflow scope");
+    }
+    a.kind=WSK_PEER;check(!combo::npcScope("npc002",a),"peer scope");
+    Mesh cloth{};cloth.materialName="Cape";cloth.ordinal=2;cloth.relative=true;
+    cloth.count=3;cloth.indices=3;cloth.keys.resize(2);cloth.keys[0].name="Basis";
+    auto& shape=cloth.keys[1];shape.name="Fit";shape.high=1;shape.mask=-1;
+    shape.rows.push_back({0,{0,1,0}});
+    Mesh face=cloth;face.ordinal=3;face.materialName="Face";face.keys[1].name="eye_close_L";
+    Mesh mixed=cloth;mixed.keys.push_back(face.keys.back());
+    check(combo::hasEquipment(cloth)&&!combo::hasEquipment(mixed)&&!combo::hasEquipment(face),"face veto");
+    Mesh empty=cloth;empty.keys[1].rows.clear();check(!combo::hasEquipment(empty),"empty delta");
+    Mesh masked=cloth;masked.keys[1].mask=0;masked.masks={{0,1,1}};
+    check(!combo::hasEquipment(masked),"masked out delta");
+    combo::Library lib;
+    lib.add("WSK1 Gear npc002 * 1\ngroup Demo Set 1 0 0 0\noption Set\nkey 2 * * Fit 0.5\nkey 2 * * eye_close_L 1\n");
+    combo::Snapshot snap;snap.actor.kind=WSK_NPC;snap.actor.npc=2;
+    snap.add(cloth,2,"pl/test",1,2);snap.add(face,2,"pl/test",1,2);snap.initialize(lib,true);
+    check(snap.readyStatus()==WSK_PARTIAL&&snap.keys[0].flags&WSK_EQUIPMENT&&
+        snap.keys[1].status==WSK_UNAVAILABLE&&combo::blocked(snap.keys[1]),"key capabilities");
+    InputPose input;input.mode="auto";snap.begin(1);snap.planFrame(input,1,-1);
+    RowPose bodyPose,facePose;snap.mix(2,2,bodyPose,nullptr,1);snap.mix(2,3,facePose,nullptr,1);
+    check(bodyPose.weights.at("Fit")==.5f&&facePose.weights.empty(),"preset filtering");
+    WSK_Edit e{};e.op=WSK_VALUE;e.key=2;e.value=1;WSK_Result result{};
+    check(combo::applyEdit(snap,"Test",e,result,1)==WSK_UNAVAILABLE&&snap.leases.empty(),"blocked lease");
+    e.key=1;result={};check(combo::applyEdit(snap,"Test",e,result,1)==WSK_PENDING,"allowed lease");
+    for(bool ambiguous:{false,true}){
+        combo::Snapshot none;none.actor.kind=WSK_CINEMATIC;
+        if(ambiguous){none.add(cloth,2,"pl/test",1,2);none.add(cloth,2,"pl/test",1,2);}
+        else none.add(face,2,"pl/test",1,2);
+        none.initialize(lib,true);
+        check(none.readyStatus()==WSK_UNAVAILABLE,"invalid equipment admitted");
+    }
+    check(combo::table(WSK_ABI,sizeof(WSK_API))->features&WSK_NPC_EQUIPMENT,"feature");
+    std::cout<<"PASS npc2/npc002, equipment without face, mixed preset, leases, invalid channels\n";
 }
 
 void pickerTest() {
@@ -430,7 +472,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
+        npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;
     } catch (const std::exception& e) {

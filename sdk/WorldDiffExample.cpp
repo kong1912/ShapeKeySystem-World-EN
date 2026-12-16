@@ -53,7 +53,7 @@ int wmain(int argc,wchar_t** argv){
         auto lib=LoadLibraryW(argv[1]);REQUIRE(lib);
         auto query=(WSK_GetAPI)GetProcAddress(lib,WSK_EXPORT_NAME);REQUIRE(query);
         REQUIRE(!query(0,sizeof(WSK_API))&&!query(WSK_ABI,sizeof(WSK_API)+1));
-        auto api=FindShapeKeys();REQUIRE(api&&api->features==127);
+        auto api=FindShapeKeys();REQUIRE(api&&(api->features&127u)==127u);
         REQUIRE(api->actors(nullptr,0)==WSK_UNAVAILABLE&&!api->revision());
         auto step=(Advance)GetProcAddress(lib,"FixtureStep");
         if(!step){puts("PASS production DLL: absent, late load, ABI, waiting for game (no test export)");return 0;}

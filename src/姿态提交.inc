@@ -18,7 +18,8 @@
                         auto& db=combo::service();std::lock_guard guard(db.lock);
                         if(auto a=db.lookup(actor.combination))a->mix(i,m.ordinal,driven,edit,tick);
                     }
-                    bool off=input.mode=="off";
+                    bool off=input.mode=="off"||(subject.nonPlayer()&&!input.face&&
+                        !(actor.combination.id&&actor.mounted.noFaceInput&&row.equipmentChannel));
                     if(row.evaluated&&off==row.off&&(off||(m.relative?
                         row.previous==driven.weights&&row.enabled==driven.enabled:row.time==driven.time)))continue;
                     if(off)row.scratch=m.neutral;

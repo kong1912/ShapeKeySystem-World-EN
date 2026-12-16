@@ -164,7 +164,7 @@ struct View:std::enable_shared_from_this<View> {
     }
     void selectKey(){
         auto k=selected();if(!k){set(Detail,L"");set(Live,L"");return;}
-        set(Detail,part(k->part)+L"  #"+std::to_wstring(k->mesh)+L"  "+wide(k->material)+L"  "+wide(k->note));
+        set(Detail,((k->flags&WSK_NO_FACE_INPUT)?(blocked(*k)?L"无原脸输入 · 暂不可用  ":L"仅装备 · 无原脸输入  "):L"")+part(k->part)+L"  #"+std::to_wstring(k->mesh)+L"  "+wide(k->material)+L"  "+wide(k->note));
         set(Alias,k->flags&WSK_TRANSLATED?L"":wide(k->alias));set(Note,wide(k->note));
         set(Precise,wide(number(k->current)));
         float norm=k->high>k->low?std::clamp((k->current-k->low)/(k->high-k->low),0.f,1.f):0;
@@ -277,6 +277,7 @@ struct View:std::enable_shared_from_this<View> {
         e.priority=100;e.ttlMs=2000;
         WSK_Result result{};int rc=submit(player,target,&e,1,&result);
         status(rc<0?L"实例已变更，请重新选择":result.status==WSK_CONFLICT?L"已由其他来源控制":
+           result.status==WSK_UNAVAILABLE?L"当前通道不可用，请检查原脸和装备":
            result.status==WSK_PARTIAL?L"部分键缺失，保留有效项":result.status==WSK_DISABLED?L"当前已暂停":
            result.status<0?L"目标不存在或数值超出范围":e.release?L"已归还":L"本次试调生效，返回表情页时归还");
     }

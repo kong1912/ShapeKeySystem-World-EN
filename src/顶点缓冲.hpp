@@ -111,7 +111,7 @@ struct Region {
     uint32_t basisCRC{};
     uint64_t serial{},auditSerial{},auditAt{};
     uint32_t auditCRC{};
-    bool eyeAndMouth=false;
+    bool eyeAndMouth=false,equipmentChannel=false;
     Weights previous;std::set<std::string> enabled;
     float time=0;bool evaluated=false,off=false;
     CopyOp probe(ID3D12Resource* vb)const{return {readback,0,vb,mesh->vertexOffset,mesh->neutral.size()};}

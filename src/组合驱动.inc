@@ -27,15 +27,18 @@ static float actorHealth(const ActorRef& ref){
 }
 static void bindCombos(Driver& d,uint64_t scan,uintptr_t anchor,uintptr_t token){
     auto& db=combo::service();
-    d.combination={};d.animateCombo=false;
+    d.combination={};d.animateCombo=false;d.equipmentOnly=false;
     if(!db.requested||!d.hasKeys())return;
     try{
         auto& who=d.subject;
         CombineMount m{who,d.encounter,anchor,token,scan,d.mounted.id};
-        for(unsigned i=0;i<5;i++)if(d.parts[i].ready){
-            auto& s=d.parts[i];
-            m.epochs[i]=s.epoch;m.models[i]=s.active.id.model;m.attachments[i]=s.active.id.part;
+        if(who.nonPlayer()){
+            auto& f=d.faceWindow;
+            if(!d.costume||d.costume->owner!=who||f.ambiguous||!presentActor(who))return;
+            m.noFaceInput=!(f.ready&&f.good&&f.owner.face&&d.face.npcRig.compatible&&f.data.valid.any());
+            m.npcSkeleton=d.face.rig.skeleton;m.npcJointCount=d.face.rig.count;
         }
+        for(unsigned i=0;i<5;i++)m.pieces[i]=CombinePiece::describe(d.parts[i],who.nonPlayer());
         std::lock_guard guard(db.lock);
         auto it=db.actors.find(m.id);
         if(it==db.actors.end()||m!=d.mounted){
@@ -52,7 +55,15 @@ static void bindCombos(Driver& d,uint64_t scan,uintptr_t anchor,uintptr_t token)
                 auto& p=d.parts[i].active;
                 for(auto& row:p.rows)fresh.add(*row.mesh,i,p.id.path,p.id.part,p.id.model);
             }
-            fresh.initialize(db.library);
+            fresh.initialize(db.library,m.noFaceInput);
+            if(who.nonPlayer()){
+                size_t ix=0;
+                for(auto& s:d.parts)if(s.ready)for(auto& row:s.active.rows){
+                    const auto& range=fresh.rows.at(ix++);
+                    row.equipmentChannel=std::any_of(fresh.keys.begin()+range.first,fresh.keys.begin()+range.end,
+                        [](const auto& k){return (k.flags&WSK_EQUIPMENT)!=0;});
+                }
+            }
             m.id=++db.sequence;a.target={m.id,++db.revision};
             it=db.actors.emplace(m.id,std::move(fresh)).first;
             d.mounted=m;d.reusable=false;
@@ -92,15 +103,27 @@ static void planCombos(Driver& d,InputPose& input,uint64_t now){
 }
 static void acceptCombos(Driver& d,bool ok){
     if(!d.combination.id)return;
+    if(d.subject.nonPlayer()){
+        const bool usable=d.faceWindow.used&&d.face.npcRig.compatible&&d.expected.face&&d.faceWindow.data.valid.any();
+        if(d.mounted.noFaceInput==usable||d.faceWindow.ambiguous||!presentActor(d.subject)||!d.currentFace())ok=false;
+        for(unsigned i=0;i<5&&ok;++i){
+            auto& s=d.parts[i];auto& p=s.active;
+            if(!s.ready||p.rows.empty())continue;
+            if(!p.isolated||!p.vb||!p.source||p.rows.size()!=p.routes.size()||
+               !d.costume||d.costume->wear[i]!=p.id.attachment||(d.costume->collision&(1u<<i))||
+               !stillEquipped(i,p.id))ok=false;
+        }
+    }
     auto& db=combo::service();std::lock_guard guard(db.lock);
     auto n=db.lookup(d.combination);if(!n)return;
     for(unsigned i=0;i<5;i++){
         auto& s=d.parts[i];
-        if((s.ready?s.epoch:0)!=d.mounted.epochs[i])ok=false;
+        if(CombinePiece::describe(s,d.subject.nonPlayer())!=d.mounted.pieces[i])ok=false;
         if(s.ready)for(auto& row:s.active.rows)if(!row.evaluated)ok=false;
     }
     if(!ok){db.actors.erase(d.combination.id);++db.revision;}
-    else n->actor.status=n->paused?WSK_DISABLED:
-        d.subject.nonPlayer()&&(!d.faceWindow.used||!d.face.npcRig.compatible||!d.expected.face)?WSK_UNAVAILABLE:
-        n->tie&&!n->loaded?WSK_CONFLICT:WSK_OK;
+    else {
+        n->actor.status=n->readyStatus();
+        d.equipmentOnly=n->noFaceInput&&n->actor.status==WSK_PARTIAL;
+    }
 }

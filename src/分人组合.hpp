@@ -1,5 +1,6 @@
 #pragma once
 #include "面捕转接.hpp"
+#include "NPC装备通道.hpp"
 
 namespace sks::combo {
 // Published snapshots contain no game-owned references. The worker alone resolves
@@ -80,7 +81,7 @@ struct Blend {
 };
 struct Resolved {
     std::vector<std::pair<U,const Channel*>> keys;
-    U missing{};
+    U missing{},blocked{};
 };
 struct Row {
     U part{},ordinal{},first{},end{};
@@ -108,6 +109,13 @@ struct Snapshot {
     bool paused=false,dirty=true,needsHealth=false,needsMotion=false,active=false,tie=false;
     std::vector<S> models;
     U separators{},times{};
+    // Immutable for this target. A different input capability rotates the handle.
+    bool noFaceInput{},equipment{};
+    int readyStatus()const{
+        if(paused)return WSK_DISABLED;
+        if(noFaceInput)return equipment?WSK_PARTIAL:WSK_UNAVAILABLE;
+        return tie&&!loaded?WSK_CONFLICT:WSK_OK;
+    }
     void add(const Mesh& m,U part,const S& path,T attachment,T model){
         Row row{part,m.ordinal,U(keys.size())};
         const auto sig=meshSignature(m);
@@ -128,15 +136,25 @@ struct Snapshot {
             auto& k=m.keys[i];push(k.name,k.low,k.high,k.mute?0.f:std::clamp(k.value,k.low,k.high),k.mute?WSK_MUTED:0);
         }
         row.end=U(keys.size());rows.push_back(row);
+        if((actor.kind==WSK_NPC||actor.kind==WSK_CINEMATIC)&&attachment&&model&&part<5&&hasEquipment(m))
+            for(U i=row.first;i<row.end;++i)
+                if(!m.relative||equipmentDelta(m,1+i-row.first))keys[i].flags|=WSK_EQUIPMENT;
     }
     bool matches(const Preset& p)const{
         return p.accepts(actor)&&(p.bind=="*"||std::find(models.begin(),models.end(),p.bind)!=models.end());
     }
-    void initialize(const Library& lib){
+    void initialize(const Library& lib,bool missingFace=false){
+        noFaceInput=missingFace&&(actor.kind==WSK_NPC||actor.kind==WSK_CINEMATIC);
         actor.keyCount=U(keys.size());blends.resize(keys.size());
         std::map<std::pair<S,S>,U> counts;
         for(auto& r:rows)if(r.end>r.first){auto& k=keys[r.first];++counts[{k.path,k.signature}];}
-        for(auto& k:keys)if(counts[{k.path,k.signature}]>1)k.flags|=WSK_AMBIGUOUS;
+        for(auto& k:keys){
+            if(counts[{k.path,k.signature}]>1)k.flags|=WSK_AMBIGUOUS;
+            if(k.flags&(WSK_SEPARATOR|WSK_AMBIGUOUS))k.flags&=~WSK_EQUIPMENT;
+            if(k.flags&WSK_EQUIPMENT)equipment=true;
+            if(noFaceInput)k.flags|=WSK_NO_FACE_INPUT;
+            if(blocked(k))k.status=WSK_UNAVAILABLE;
+        }
         tie=false;
         for(auto& [_,p]:lib.list)if(matches(p)){
             presets.push_back(&p);
@@ -187,6 +205,7 @@ struct Snapshot {
                     if((c.part>=0&&c.part!=int(k.part))||(c.path!="*"&&c.path!=k.path))continue;
                     if(c.signature!="*"&&(c.signature!=k.signature||(k.flags&WSK_AMBIGUOUS)))continue;
                     if(c.signature!="*"&&(c.path=="*"||c.part<0))continue;
+                    if(blocked(k)){++r.blocked; ++hits; continue;}
                     int specificity=1+(c.part>=0)+2*(c.path!="*")+4*(c.signature!="*");
                     auto& item=matches[id];
                     if(specificity>=item.first)item={specificity,&c};
@@ -282,7 +301,8 @@ struct Snapshot {
             for(auto& o:g.options){
                 auto& r=links.at(&o);
                 auto e=group;e.type=WSK_LIST_OPTION;e.selected=choice==&o;put(e.option,o.name);
-                e.missing=r.missing;e.matched=U(r.keys.size());e.status=e.missing?(e.matched?WSK_PARTIAL:WSK_NOT_FOUND):WSK_OK;
+                e.missing=r.missing+r.blocked;e.matched=U(r.keys.size());
+                e.status=e.missing?(e.matched?WSK_PARTIAL:r.blocked?WSK_UNAVAILABLE:WSK_NOT_FOUND):WSK_OK;
                 if(!e.selected)e.owner[0]=0;
                 else {
                     for(auto [id,c]:r.keys){
@@ -326,7 +346,12 @@ struct Snapshot {
     void mix(U part,U ordinal,RowPose& pose,const RowSettings* edit,T now){
         for(auto& r:rows)if(part==r.part&&ordinal==r.ordinal){
             for(U i=r.first;i<r.end;++i){
-                auto& k=keys[i];const bool time=k.flags&WSK_ABSOLUTE;
+                auto& k=keys[i];
+                if(blocked(k)){
+                    k.status=WSK_UNAVAILABLE;
+                    continue;
+                }
+                const bool time=k.flags&WSK_ABSOLUTE;
                 float base=time?pose.time:k.initial;
                 if(!time)if(auto it=pose.weights.find(k.name);it!=pose.weights.end()&&
                     (!(k.flags&WSK_MUTED)||pose.enabled.contains(k.name)))base=std::clamp(it->second,k.low,k.high);

@@ -72,6 +72,7 @@
         else if(d.costume&&d.costume->collision)row.status=L"换装交接中";
         else if(d.costume&&d.costume->waiting&&!row.keyed)row.status=d.costume->missing?L"差分来源待核":L"核对差分";
         else if(!row.keyed)row.status=loading?L"正在装载":L"无形态键";
+        else if(row.npc&&d.equipmentOnly)row.status=L"仅装备 · 无原脸输入";
         else if(row.npc&&!d.subject.character.face)row.status=L"未找到原脸";
         else if(row.npc&&!row.compatible)row.status=f.rig.face?L"骨架不适用":L"等待原生脸";
         else if(!row.automatic)row.status=d.lastMode=="off"?L"已暂停":L"本机控制";

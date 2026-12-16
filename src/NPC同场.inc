@@ -86,7 +86,7 @@
             !v.bound?"pending":v.bound->mode=="off"?"off":!v.faceWindow.used?"no-signal":draws?"drawn":"ready";
         if(v.bound)for(const auto& [id,row]:v.bound->rows)bindings+=unsigned(row.bindings.size());
         log("npc status id="+std::to_string(v.subject.character.number)+" generation="+std::to_string(v.encounter)+
-            " joints="+std::to_string(f.npcRig.count)+" compatible="+std::to_string(v.npcPoseReady)+
+            " equipmentOnly="+std::to_string(v.equipmentOnly)+" joints="+std::to_string(f.npcRig.count)+" compatible="+std::to_string(v.npcPoseReady)+
             " keys="+std::to_string(keys)+" bindings="+std::to_string(bindings)+" signals="+std::to_string(f.accepted.valid.count())+
             " changed="+std::to_string(f.changes)+" restored="+std::to_string(draws)+" uploaded="+std::to_string(uploaded)+
             " drawn="+std::to_string(bound)+" age_ms="+std::to_string(v.lastDrawAt?now-v.lastDrawAt:0)+" state="+state+

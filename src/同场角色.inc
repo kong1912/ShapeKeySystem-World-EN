@@ -42,11 +42,12 @@
         }
     }
     void appendRoutes(const Driver& a){
-        if(a.subject.nonPlayer()&&(!a.faceWindow.used||!a.face.npcRig.compatible||!a.expected.face))return;
+        if(a.subject.nonPlayer()&&!a.equipmentOnly&&(!a.faceWindow.used||!a.face.npcRig.compatible||!a.expected.face))return;
         for(auto& s:a.parts)if(s.ready&&s.active.isolated&&s.active.generation==generation&&
                 std::all_of(s.active.rows.begin(),s.active.rows.end(),[](auto& r){return r.evaluated;}))
-            for(auto& r:s.active.routes){
-                routes.push_back(r);routes.back().face=a.expected;
+            for(size_t i=0;i<s.active.routes.size();++i){
+                if(a.equipmentOnly&&(i>=s.active.rows.size()||!s.active.rows[i].equipmentChannel))continue;
+                routes.push_back(s.active.routes[i]);routes.back().face=a.expected;
                 if(&a==this)routes.back().seat=frameSeat;
             }
     }

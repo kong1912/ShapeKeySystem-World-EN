@@ -68,7 +68,7 @@ template<class S> inline bool current(const S& s,uintptr_t who,const Identity& i
            s.ptr(id.body+0xa8)!=id.bodyRig||s.word(id.body+0xb0)!=id.bodyCount||
            std::strncmp(reinterpret_cast<const char*>(id.body+12),id.bodyName.data(),id.bodyName.size()))return false;
     }else if(s.ptr(who+0x13c88)!=id.data||(s.word(who+0x12608)&65535)!=id.number)return false;
-    if(!id.face)return true; // diagnostics only, never a substitute face
+    if(!id.face)return true; // Body identity only. Equipment still needs its own live attachment.
     if(id.face==who)return !id.cinematic()&&id.faceTag==id.actorTag&&id.faceModel==id.body;
     if((id.faceTag==sceneFace)!=id.cinematic())return false;
     return faceTag(id.faceTag)&&id.faceModel&&s.is(id.face,id.faceTag)&&

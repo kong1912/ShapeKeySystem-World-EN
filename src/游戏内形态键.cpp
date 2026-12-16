@@ -66,7 +66,8 @@ void log(const std::string& s){
                 // A pose pointer may flip buffers. The live person, attachment
                 // and skeleton must still be the one that produced this sample.
                 auto& f=actor.faceWindow;
-                input.face=f.good&&f.owner.sameRig(face.liveIdentity());
+                input.face=f.good&&f.owner.sameRig(face.liveIdentity())&&
+                    (!subject.nonPlayer()||(f.owner.face&&face.npcRig.compatible&&f.data.valid.any()));
                 f.used=input.face;
                 if(input.face){
                     actor.expected=f.owner;
