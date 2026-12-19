@@ -406,7 +406,7 @@ void refreshStatus(){
         if(auto k=key()){ch=binding(k->name);if(ch==-2)ch=baseBinding(k->name);}
         if(ch>=0){
             str=ch>=catalog::ruleBase?L"角色方案公式":std::wstring(signalSpecs[ch].label);
-            auto value=signalValue(ch,live,tongueWeight(live,edited(),rowId()));
+            auto value=signalValue(ch,live,tongueWeight(live,edited(),rowId()),edited());
             str+=L" · ";str+=value?std::to_wstring(std::lround(*value*100))+L"%":L"采集中或缺少对应骨骼";
         }else str=L"已读到 "+std::to_wstring(live.available.count())+L" 路原生信号";
     }

@@ -64,6 +64,9 @@ struct Opposites {
         if(ch>=0&&ch<SignalCount)return reverse[ch];
         if(ch<catalog::ruleBase||size_t(ch-catalog::ruleBase)>=std::size(catalog::rules))return 0;
         const int f=catalog::rules[ch-catalog::ruleBase].formula;
+        // An opening eye opposes closure regardless of how the closing
+        // motion is shared between blink, joy and the other lid shapes.
+        if(int primary=catalog::compensatedChannel(f);primary>=0)return reverse[primary];
         // A blink used as an inhibitor of squint must not inhibit its release.
         FaceValues withoutBlink=reverse;
         withoutBlink[BlinkL]=withoutBlink[BlinkR]=0;

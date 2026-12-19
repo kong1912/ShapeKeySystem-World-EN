@@ -173,11 +173,24 @@ inline float tongueWeight(const InputPose& input,const RowSettings* edit,const R
     }
     return v;
 }
-inline std::optional<float> signalValue(int ch,const InputPose& input,float tongue){
+inline std::optional<float> signalValue(int ch,const InputPose& input,float tongue,const RowSettings* row=nullptr){
     if(ch==TongueCue)return tongue;
     if(ch>=catalog::ruleBase){
         int f=catalog::rules[ch-catalog::ruleBase].formula;
-        if(input.face&&catalog::formulaReady(f,input.available))return catalog::formulaValue(f,input.signals);
+        if(!input.face||!catalog::formulaReady(f,input.available))return {};
+        // A trimmed export may omit the smile lids or brow furrow. Subtract
+        // only layers that can actually contribute on this particular mesh.
+        if(int primary=catalog::compensatedChannel(f);primary>=0&&row){
+            FaceValues layers{};
+            layers[primary]=input.signals[primary];
+            for(const auto& [name,source]:row->bindings){
+                int axis=catalog::layerChannel(source);
+                if(axis>=0&&input.available[axis]&&!row->suppressed.contains(name))
+                    layers[axis]=input.signals[axis];
+            }
+            return catalog::formulaValue(f,layers);
+        }
+        return catalog::formulaValue(f,input.signals);
     }else if(ch>=0&&input.available[ch])return input.signals[ch];
     return {};
 }
@@ -269,7 +282,7 @@ inline RowPose resolvePose(const InputPose& input,const RowSettings* edit,const 
             }
             out.weights.erase(key);out.enabled.erase(key);
             if(edit->suppressed.contains(key))continue;
-            if(auto v=signalValue(ch,input,tongue)){out.weights[key]=*v;out.enabled.insert(key);}
+            if(auto v=signalValue(ch,input,tongue,edit)){out.weights[key]=*v;out.enabled.insert(key);}
         }
         // The same input may drive several meshes with different rest values.
         // Never bake a mesh's offset into the shared input, profile or leases.

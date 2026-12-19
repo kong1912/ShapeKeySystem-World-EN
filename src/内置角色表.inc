@@ -1,4 +1,22 @@
 // 角色通道映射参考 Dimcirui/ShapeKeySystem。来源和适用范围见 THIRD_PARTY_NOTICES.md。
+enum : int { mizukiCloseL=108, mizukiCloseR, mizukiJoyL, mizukiJoyR, mizukiDownL, mizukiDownR };
+// These four formulas subtract motion contributed by other keys on the same mesh.
+inline int compensatedChannel(int f){
+    switch(f){
+    case mizukiCloseL: return BlinkL;
+    case mizukiCloseR: return BlinkR;
+    case mizukiDownL: return BrowDownL;
+    case mizukiDownR: return BrowDownR;
+    default: return -1;
+    }
+}
+// Mizuki's joy key closes the eye by itself. Upper and lower lid displacements
+// together give ~29% for narrow and ~10.5% for lower-up relative to a blink.
+// These inputs already include the player's blink setting.
+inline float mizukiClosure(const FaceValues& s,int side){
+    const float blink=s[BlinkL+side];
+    return std::clamp(blink-s[JoyL+side]-.29f*s[HalfL+side]-.105f*s[SquintL+side],0.f,1.f);
+}
 inline float formulaValue(int id,const FaceValues& s){
     switch(id){
     case 0: return std::clamp(s[BrowUpL],0.f,1.f);
@@ -109,6 +127,16 @@ inline float formulaValue(int id,const FaceValues& s){
     case 105: return std::clamp(((s[BrowUpL]*0.5f)+(s[BrowUpR]*0.5f)),0.f,1.f);
     case 106: return std::clamp(((s[BrowDownL]*0.5f)+(s[BrowDownR]*0.5f)),0.f,1.f);
     case 107: return std::clamp(((s[SquintL]*0.5f)+(s[SquintR]*0.5f)),0.f,1.f);
+    case mizukiCloseL: case mizukiCloseR: return mizukiClosure(s,id-mizukiCloseL);
+    case mizukiJoyL: case mizukiJoyR: {
+        const int side=id-mizukiJoyL;
+        return std::min(s[BlinkL+side],s[JoyL+side]);
+    }
+    // Anger already lowers the inner brow by ~9 mm, down alone by ~11 mm.
+    case mizukiDownL: case mizukiDownR: {
+        const int side=id-mizukiDownL;
+        return s[BrowDownL+side]*(1.f-.85f*s[BringL+side]);
+    }
     default: return 0;
     }
 }
@@ -222,6 +250,9 @@ inline bool formulaReady(int id,const FaceMask& ok){
     case 105: return ok[BrowUpL]||ok[BrowUpR];
     case 106: return ok[BrowDownL]||ok[BrowDownR];
     case 107: return ok[SquintL]||ok[SquintR];
+    case mizukiCloseL: case mizukiCloseR: return ok[compensatedChannel(id)];
+    case mizukiJoyL: case mizukiJoyR: return ok[BlinkL+(id-mizukiJoyL)]&&ok[JoyL+(id-mizukiJoyL)];
+    case mizukiDownL: case mizukiDownR: return ok[compensatedChannel(id)];
     default: return false;
     }
 }
@@ -823,6 +854,47 @@ inline constexpr Rule rules[]={
     {"sairou", "視線下", "gaze", 31, -1},
     {"sairou", "視線左", "gaze", 32, -1},
     {"sairou", "視線右", "gaze", 33, -1},
+    {"mizuki", "up_____上__L", "brow", -1, LiftL, L"左抬眉"},
+    {"mizuki", "up_____上__R", "brow", -1, LiftR, L"右抬眉"},
+    {"mizuki", "down_____下__L", "brow", mizukiDownL, -1, L"左压眉"},
+    {"mizuki", "down_____下__R", "brow", mizukiDownR, -1, L"右压眉"},
+    {"mizuki", "Sad_____悲__L", "brow", -1, InnerUpL, L"左委屈眉"},
+    {"mizuki", "Sad_____悲__R", "brow", -1, InnerUpR, L"右委屈眉"},
+    {"mizuki", "Anger_____怒__L", "brow", -1, BringL, L"左皱眉"},
+    {"mizuki", "Anger_____怒__R", "brow", -1, BringR, L"右皱眉"},
+    {"mizuki", "surprised_____驚き__L", "brow", -1, BrowSurpL, L"左惊讶眉"},
+    {"mizuki", "surprised_____驚き__R", "brow", -1, BrowSurpR, L"右惊讶眉"},
+    {"mizuki", "close_____まばたき__L", "eye", mizukiCloseL, -1, L"左闭眼"},
+    {"mizuki", "close_____まばたき__R", "eye", mizukiCloseR, -1, L"右闭眼"},
+    {"mizuki", "joy_____笑い__L", "eye", mizukiJoyL, -1, L"左笑眼"},
+    {"mizuki", "joy_____笑い__R", "eye", mizukiJoyR, -1, L"右笑眼"},
+    {"mizuki", "narrow_____薄目__L", "eye", -1, HalfL, L"左半闭眼"},
+    {"mizuki", "narrow_____薄目__R", "eye", -1, HalfR, L"右半闭眼"},
+    {"mizuki", "eyelid_lower_up_____下瞼_上__L", "eye", -1, SquintL, L"左下眼睑上提"},
+    {"mizuki", "eyelid_lower_up_____下瞼_上__R", "eye", -1, SquintR, L"右下眼睑上提"},
+    {"mizuki", "open_____驚き__L", "eye", -1, EyeWideL, L"左睁大眼睛"},
+    {"mizuki", "open_____驚き__R", "eye", -1, EyeWideR, L"右睁大眼睛"},
+    {"mizuki", "up_____瞳_上", "gaze", -1, GazeUp, L"向上看"},
+    {"mizuki", "down_____瞳_下", "gaze", -1, GazeDown, L"向下看"},
+    {"mizuki", "Left_____瞳_左", "gaze", -1, GazeLeft, L"向角色左侧看"},
+    {"mizuki", "right_____瞳_右", "gaze", -1, GazeRight, L"向角色右侧看"},
+    {"mizuki", "cheek_puku_____ぷく", "nose_cheek", 47, -1, L"鼓腮"},
+    {"mizuki", "頬あげ", "nose_cheek", 75, -1, L"脸颊上提"},
+    {"mizuki", "mouth_a_____あ", "mouth", -1, A, L"张口 A"},
+    {"mizuki", "mouth_i_____い", "mouth", -1, IShape, L"横展小开口 I"},
+    {"mizuki", "mouth_u_____う", "mouth", -1, U, L"撮唇 U"},
+    {"mizuki", "mouth_e_____え", "mouth", -1, E, L"横展开口 E"},
+    {"mizuki", "mouth_o_____お", "mouth", -1, O, L"圆口 O"},
+    {"mizuki", "mouth_smile_____笑顔__L", "mouth", -1, SmileL, L"左嘴角上扬"},
+    {"mizuki", "mouth_smile_____笑顔__R", "mouth", -1, SmileR, L"右嘴角上扬"},
+    {"mizuki", "mouth_sad_____悲__L", "mouth", -1, FrownL, L"左嘴角下压"},
+    {"mizuki", "mouth_sad_____悲__R", "mouth", -1, FrownR, L"右嘴角下压"},
+    {"mizuki", "mouth_wide_____伸ばす__L", "mouth", -1, StretchL, L"左嘴角外拉"},
+    {"mizuki", "mouth_wide_____伸ばす__R", "mouth", -1, StretchR, L"右嘴角外拉"},
+    {"mizuki", "mouth_narrow_____縮める__L", "mouth", -1, PurseL, L"左嘴角内收"},
+    {"mizuki", "mouth_narrow_____縮める__R", "mouth", -1, PurseR, L"右嘴角内收"},
+    {"mizuki", "mouth_straight_____まっすぐ", "mouth", 64, -1, L"抿唇"},
+    {"mizuki", "tang_1_____舌", "tongue", -1, TongueCue, L"伸舌"},
 };
 inline constexpr Template templates[]={
     {"shinano", "Shinano（信浓）", 0, 42},
@@ -842,6 +914,7 @@ inline constexpr Template templates[]={
     {"nitco", "nitco（ニトコ）", 518, 18},
     {"repi", "Repi（レピ）", 536, 36},
     {"sairou", "sairou（犀楼）", 572, 25},
+    {"mizuki", "Mizuki（瑞希）", 597, 41},
 };
 inline constexpr Alternative alternatives[]={
     {83, "EyeClosedLeft", 0},
@@ -1007,6 +1080,7 @@ inline constexpr Alternative alternatives[]={
     {487, "困り", 1},
     {487, "眉困り", 2},
     {488, "眉怒り", 1},
+    {617, "瞳_上", 1},
 };
 inline constexpr Blocker blockers[]={
     {469, 467},

@@ -6,7 +6,7 @@
 #pragma comment(lib,"normaliz.lib")
 
 namespace sks::catalog {
-struct Rule {const char* profile;const char* name;const char* group;int formula,direct;};
+struct Rule {const char* profile;const char* name;const char* group;int formula,direct;const wchar_t* zh=nullptr;};
 struct Template {const char* id;const char* label;int first,count;};
 struct Alternative {int slot;const char* name;int rank;};
 struct Blocker {int slot,other;};
@@ -31,6 +31,17 @@ inline int source(int slot){
     const auto& r=rules[slot];
     return r.direct>=0?r.direct:r.formula>=0?ruleBase+slot:-1;
 }
+// Identify the layer contributed by a binding when another formula needs to
+// account for its movement. A smile lid is gated by blink, unlike direct Joy.
+inline int layerChannel(int source){
+    if(source<ruleBase)return source<SignalCount?source:-1;
+    if(size_t(source-ruleBase)>=std::size(rules))return -1;
+    switch(rules[source-ruleBase].formula){
+    case mizukiJoyL: return JoyL;
+    case mizukiJoyR: return JoyR;
+    default: return -1;
+    }
+}
 inline std::wstring fold(std::string_view name){
     if(name.empty())return {};
     int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,name.data(),int(name.size()),nullptr,0);
@@ -40,8 +51,16 @@ inline std::wstring fold(std::string_view name){
     std::wstring result(std::max(0,cap),0);
     int size=cap>0?NormalizeString(NormalizationKC,input.data(),n,result.data(),cap):0;
     if(size>0)result.resize(size);else result=std::move(input);
-    for(auto& c:result)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
     std::erase_if(result,[](wchar_t c){return c==L'_'||c==L'-'||iswspace(c);});
+    // Mizuki uses the initial capital to distinguish brow shapes from lids.
+    // Preserve that one bit for the ambiguous names, including the L/R pairs.
+    const bool capital=!result.empty()&&result.front()>=L'A'&&result.front()<=L'Z';
+    for(auto& c:result)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
+    if(capital){
+        std::wstring_view stem=result;
+        if(stem.ends_with(L'l')||stem.ends_with(L'r'))stem.remove_suffix(1);
+        if(stem==L"anger怒"||stem==L"joy喜"||stem==L"nagomi和み")result.front()-=L'a'-L'A';
+    }
     return result;
 }
 using Candidates=std::vector<std::wstring>;

@@ -263,6 +263,7 @@ void templateRestTest(){
             if(!active){ // Products and thresholds requiring more than one input.
                 in.signals={};in.signals[SmileL]=in.signals[SmileR]=in.signals[LidLiftL]=in.signals[LidLiftR]=.5f;
                 in.signals[WideL]=in.signals[WideR]=.8f;
+                in.signals[BlinkL]=in.signals[BlinkR]=in.signals[JoyL]=in.signals[JoyR]=.4f;
                 auto s=signalValue(ch,in,0);
                 check(s&&*s>0&&std::abs(automatic()-(.3f+.7f*(*s)))<1e-6f,"compound formula");
             }
@@ -392,6 +393,9 @@ void namesTest(const fs::path& output) {
     check(labels::loadTables(folder),"embedded names");
     auto bank=labels::shared.load();
     check(bank->builtin.size()>=4853,"dictionary entries");
+    check(bank->describe("node.Anger_____怒__L_LOD1").zh==L"左皱眉"&&
+          bank->describe("anger_____怒__L").zh!=L"左皱眉","Mizuki brow vs eyelid");
+    check(bank->describe("瞳_上").zh==L"瞳孔上移"&&bank->describe("up_____瞳_上").zh==L"向上看","Mizuki iris alias");
     auto blink=bank->describe("node.Eye_Left_Blink_LOD1");
     check(blink.zh==L"左眼：闭眼"&&blink.raw==L"node.Eye_Left_Blink_LOD1","alias");
     check(bank->describe("ｳｨﾝｸ２右").zh==L"右眼：wink2","width");
@@ -656,8 +660,67 @@ void upwardGazeTest() {
         }
         profiles+=changed;
     }
-    check(profiles==16 && shared==1 && averaged==12 && single==8, "upward gaze mappings");
-    std::cout << "PASS upward gaze plus authored rest, 16 profiles, 21 mappings, custom and manual ranges\n";
+    check(profiles==17 && shared==2 && averaged==12 && single==8, "upward gaze mappings");
+    std::cout << "PASS upward gaze plus authored rest, 17 profiles, 22 mappings, custom and manual ranges\n";
+}
+
+void mizukiTest(const fs::path& out){
+    namespace c=catalog;
+    int p=c::templateIndex("mizuki");
+    check(p>=0,"Mizuki template");
+    auto& t=c::templates[p];
+    std::vector<std::string_view> names={"vrc.Blink","まばたき","ウィンク２","ｳｨﾝｸ２右","あ","上",
+                                         "瞳_上","anger_____怒__L","anger_____怒__R","目_上"};
+    for(int i=t.first;i<t.first+t.count;i++)names.push_back(c::rules[i].name);
+    auto matches=c::matchNames(names);
+    check(c::suggested(matches)==p&&matches[p].score()==41&&matches[p].keys.size()==41,"Mizuki over MMD");
+    for(int i=t.first;i<t.first+t.count;i++)
+        check(matches[p].keys.at(c::rules[i].name)==i,"Mizuki exact key");
+    auto alias=c::matchNames({"Body.瞳_上_LOD0","Body.close_____まばたき__L_LOD2","Body.anger_____怒__L_LOD1"});
+    check(alias[p].score()==2&&c::source(alias[p].keys.at("Body.瞳_上_LOD0"))==GazeUp,"Mizuki aliases");
+    check(!c::matchNames({"まばたき","あ","う","ウィンク２","びっくり"})[p].count,"MMD alone");
+    Profile profile;RowId id{"face",0};auto& row=profile.rows[id];
+    applyCharacter(row,matches,c::templateIndex("mmd"),{});
+    check(applyCharacter(row,matches,p,{})==41&&!row.bindings.contains("ウィンク２"),"replace MMD");
+    auto path=out/"mizuki-test.txt";saveProfile(profile,path);
+    check(readProfile(path).rows.at(id).bindings==row.bindings,"Mizuki profile round trip");
+    auto pose=[&](float l,float r,float smile,float jaw=0.f){
+        RawFace raw{};InputPose in{};in.mode="auto";in.face=true;
+        raw.set(BlinkL,1.30f*(1-l));raw.set(BlinkR,1.27f*(1-r));
+        raw.set(Open,.52f+1.68f*jaw);raw.set(SmileL,smile*.53f);
+        raw.detail[0].cheekUp=.27f;
+        automaticSignals(raw,nullptr,profile,{},in,in.base);
+        return resolvePose(in,&row,{}).weights;
+    };
+    auto left=pose(1,0,0,1),right=pose(0,1,0),joy=pose(1,0,1);
+    check(left.at("close_____まばたき__L")==1&&left.at("close_____まばたき__R")==0&&
+          left.at("mouth_a_____あ")>.999f&&right.at("close_____まばたき__R")==1,"Mizuki wink and jaw");
+    check(joy.at("close_____まばたき__L")==0&&joy.at("joy_____笑い__L")==1,"Mizuki joy double close");
+    auto trimmed=row;
+    trimmed.bindings.erase("joy_____笑い__L");
+    trimmed.bindings.erase("narrow_____薄目__L");
+    trimmed.bindings.erase("Anger_____怒__L");
+    InputPose mixed{};mixed.mode="auto";mixed.face=true;mixed.available.set();
+    mixed.signals[BlinkL]=1;mixed.signals[JoyL]=1;
+    mixed.signals[BrowDownL]=mixed.signals[BringL]=1;
+    auto reduced=resolvePose(mixed,&trimmed,{}).weights;
+    check(reduced.at("close_____まばたき__L")==1&&reduced.at("down_____下__L")==1,"Mizuki missing auxiliaries");
+    auto full=resolvePose(mixed,&row,{}).weights;
+    check(std::abs(full.at("down_____下__L")-.15f)<1e-6f,"Mizuki brow compensation");
+    mixed.signals={};mixed.signals[BlinkL]=.5f;mixed.signals[HalfL]=1;
+    check(std::abs(resolvePose(mixed,&row,{}).weights.at("close_____まばたき__L")-.21f)<1e-6f&&
+          resolvePose(mixed,&trimmed,{}).weights.at("close_____まばたき__L")==.5f,"Mizuki lid sharing");
+    mixed.signals={};mixed.signals[EyeWideL]=1;
+    auto mesh=decodeModel(triangle(true,"close_____まばたき__L",10.f)).meshes.at(0);
+    mesh.keys[1].value=.3f;mesh.keys[1].mute=0;
+    check(resolvePose(mixed,&row,{},0,&mesh).weights.at(mesh.keys[1].name)==0,"Mizuki lid rest release");
+    mixed.signals={};
+    check(resolvePose(mixed,&row,{},0,&mesh).weights.at(mesh.keys[1].name)==.3f,"Mizuki lid rest return");
+    profile.blinkScope="mizuki";profile.setBlink("mizuki",150);
+    check(std::abs(pose(.5f,0,0).at("close_____まばたき__L")-blinkResponse(.5f,150))<1e-6f,"Mizuki gain once");
+    row.manual["close_____まばたき__L"]=0;
+    check(pose(1,0,0).at("close_____まばたき__L")==0,"Mizuki manual zero");
+    std::cout<<"PASS Mizuki 41, MMD switch, case, gaze alias, wink, joy, gain, jaw, trimmed mesh, rest, save and manual zero\n";
 }
 
 void blinkTest(const fs::path& out){
@@ -700,7 +763,7 @@ void blinkTest(const fs::path& out){
 void profileTest(const fs::path& out) {
     blinkTest(out);
     namespace c = catalog;
-    check(std::size(c::templates)==17, "unexpected profile count");
+    check(std::size(c::templates)==18, "unexpected profile count");
     const int shinano=c::templateIndex("shinano");
     check(shinano>=0, "missing Shinano");
     std::vector<std::string_view> names;
@@ -733,7 +796,7 @@ void profileTest(const fs::path& out) {
     ++panel.revision;
     check(!commitSave(panel,snapshot) && panel.dirty, "stale save");
     check(commitSave(panel,captureSave(panel)) && !panel.dirty, "fresh save");
-    std::cout << "PASS 17 profiles, Shinano 42, alias, binding, resume and save conflict\n";
+    std::cout << "PASS 18 profiles, Shinano 42, alias, binding, resume and save conflict\n";
 }
 }
 
@@ -741,7 +804,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
         linkedTest(argv[1]);eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
-        npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
+        npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;
     } catch (const std::exception& e) {
