@@ -66,7 +66,7 @@ struct Publisher {
     uint64_t serial{};
     // Positions and shading are immutable and shared across consecutive frames until the next
     // completed upload. Repeated skeleton/lighting updates never re-evaluate keys.
-    void push(Link& link,std::vector<ShapePose> shapes,const Weights* values,
+    void push(Link& link,std::vector<ShapePose> shapes,const std::array<float,3>* values,
               uint64_t generation,uint64_t revision,Mode mode,Body&& body) {
         if(link.stop.load()||!body.outfit||shapes.size()!=body.outfit->keyed.size()){
             link.latest.store({});return;
@@ -85,11 +85,8 @@ struct Publisher {
         next->serial=++serial;next->created=now;next->generation=generation;
         next->mode=mode;next->revision=revision;next->shapes=std::move(shapes);
         if(values){
-            auto value=[&](const char* name){
-                auto it=values->find(name);return it==values->end()?0.f:std::clamp(it->second,0.f,1.f);
-            };
             next->eyeAndMouth=true;
-            next->left=value("eye_close_L");next->right=value("eye_close_R");next->jaw=value("mouth_a1");
+            next->left=(*values)[0];next->right=(*values)[1];next->jaw=(*values)[2];
         }
         next->body=std::move(body);
         link.latest.store(std::move(next));link.heartbeat.store(now);

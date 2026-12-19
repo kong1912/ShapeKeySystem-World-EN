@@ -33,6 +33,11 @@
                 ops.resize(before);slot.failed(tick,ex.what(),i);
             }
         }
+        if(!remote){
+            std::lock_guard guard(panel.lock);
+            panel.live=std::move(input);
+            panel.localId=actor.combination.id;panel.localRevision=actor.combination.revision;
+        }
         auto staged=Clock::now();
         cpuUs+=std::chrono::duration_cast<std::chrono::microseconds>(staged-begin).count();
     }

@@ -92,7 +92,10 @@ void log(const std::string& s){
                     input.signals[i]=defaultSignalWeight(i,raw.value[i]);
                 for(const auto& b:config.signals)if(int(b.channel)>=begin&&int(b.channel)<end&&raw.valid[b.channel]){
                     float weight=faceWeight(raw.value[b.channel],b.zero,b.full);
-                    input.signals[b.channel]=weight;if(!config.manual.contains(b.name))w[b.name]=weight;
+                    input.signals[b.channel]=weight;
+                    if(!config.manual.contains(b.name)){
+                        w[b.name]=weight;input.automatic[b.name]=int(b.channel);
+                    }
                 }
             };
             normalize(0,BrowSurpL);
@@ -130,7 +133,6 @@ void log(const std::string& s){
             }
         }
         input.base=w;input.absolute=absolute;
-        if(!remote){std::lock_guard guard(panel.lock);panel.live=input;}
 #include "姿态提交.inc"
 DWORD WINAPI worker(void*){
     try{

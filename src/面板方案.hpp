@@ -1,5 +1,5 @@
 #pragma once
-#include "角色方案.hpp"
+#include "自动表情权重.hpp"
 #include "装备名称.hpp"
 #include "联机状态.hpp"
 #include <iomanip>
@@ -98,6 +98,7 @@ inline void saveProfile(const Profile& profile,const std::filesystem::path& path
 struct InputPose {
     std::string mode="off";
     Weights base;float absolute{};bool hasTime=false;
+    std::map<std::string,int> automatic; // Provenance for inherited control.txt signals only.
     FaceValues signals{};FaceMask available{};bool face{};
     unsigned motion=UINT_MAX;float frame{};
     RowId previewRow{};float preview=0;
@@ -118,6 +119,50 @@ inline std::optional<float> signalValue(int ch,const InputPose& input,float tong
         if(input.face&&catalog::formulaReady(f,input.available))return catalog::formulaValue(f,input.signals);
     }else if(ch>=0&&input.available[ch])return input.signals[ch];
     return {};
+}
+// The mirror reports final key weights, not the source signal. Resolve the
+// three meters once per outfit/profile revision, including aliases and split LODs.
+using MeterKeys=std::array<const Key*,3>;
+inline MeterKeys legacyMeters(const Mesh& mesh){
+    MeterKeys keys{};
+    if(mesh.relative)for(size_t i=1;i<mesh.keys.size();++i){
+        auto& k=mesh.keys[i];
+        if(k.name=="eye_close_L")keys[0]=&k;
+        if(k.name=="eye_close_R")keys[1]=&k;
+        if(k.name=="mouth_a1")keys[2]=&k;
+    }
+    return keys;
+}
+inline MeterKeys expressionMeters(const Mesh& mesh,const RowSettings* row,const Control& control){
+    MeterKeys keys{};
+    if(!mesh.relative)return keys;
+    // Probe the actual binding function. A bilateral blink can feed both
+    // meters, but an independent eye takes precedence over a shared channel.
+    auto responds=[](int ch,FaceSignal signal){
+        if(ch<catalog::ruleBase)return ch==signal;
+        FaceValues probe{};probe[signal]=1;
+        return catalog::formulaValue(catalog::rules[ch-catalog::ruleBase].formula,probe)>0;
+    };
+    const Key* both=nullptr;
+    for(size_t i=1;i<mesh.keys.size();++i){
+        const auto& k=mesh.keys[i];
+        int ch=-2;
+        if(row){
+            if(row->suppressed.contains(k.name))continue;
+            if(auto it=row->bindings.find(k.name);it!=row->bindings.end())ch=it->second;
+        }
+        if(ch==-2)for(auto& b:control.signals)if(b.name==k.name)ch=int(b.channel);
+        if(ch<0)continue;
+        bool left=ch==ShutL||responds(ch,BlinkL),right=ch==ShutR||responds(ch,BlinkR);
+        if(left&&right)both=&k;
+        else if(left&&!keys[0])keys[0]=&k;
+        else if(right&&!keys[1])keys[1]=&k;
+        if(!keys[2]&&(ch==A||responds(ch,Open)))keys[2]=&k;
+    }
+    for(size_t i=0;i<2;++i)if(!keys[i])keys[i]=both;
+    auto fallback=legacyMeters(mesh);
+    for(size_t i=0;i<3;++i)if(!keys[i])keys[i]=fallback[i];
+    return keys;
 }
 inline int assignedTemplate(const RowSettings* row,const catalog::Matches& matches){
     if(!row)return -1;
@@ -154,18 +199,44 @@ inline RowPose resolvePose(const InputPose& input,const RowSettings* edit,const 
     RowPose out{input.base,{},input.hasTime||!m?input.absolute:m->time};
     if(input.mode=="off")return out;
     for(const auto& [name,_]:input.base)out.enabled.insert(name);
-    if(!edit)return out;
-    if(edit->time)out.time=*edit->time;
+    if(edit&&edit->time)out.time=*edit->time;
     if(input.mode=="auto"){
-        for(const auto& [key,ch]:edit->bindings){
-            // Remove the legacy automatic contribution first. Preserve explicitly configured weights.
-            if(auto it=control.manual.find(key);it!=control.manual.end())out.weights[key]=it->second;
-            else {out.weights.erase(key);out.enabled.erase(key);}
+        if(edit)for(const auto& [key,ch]:edit->bindings){
+            if(auto it=control.manual.find(key);it!=control.manual.end()){
+                out.weights[key]=it->second;out.enabled.insert(key);
+                continue;
+            }
+            out.weights.erase(key);out.enabled.erase(key);
             if(edit->suppressed.contains(key))continue;
             if(auto v=signalValue(ch,input,tongue)){out.weights[key]=*v;out.enabled.insert(key);}
         }
+        // The same input may drive several meshes with different rest values.
+        // Never bake a mesh's offset into the shared input, profile or leases.
+        if(m&&m->relative&&!out.weights.empty()){
+            std::optional<expression::Opposites> opposing;
+            for(size_t i=1;i<m->keys.size();++i){
+                const auto& k=m->keys[i];
+                if(k.mute){
+                    if(k.low<=0&&k.high>=0)continue;
+                }else if(k.value==0)continue;
+                auto it=out.weights.find(k.name);
+                if(it==out.weights.end()||control.manual.contains(k.name)||(edit&&edit->manual.contains(k.name)))continue;
+                int ch=-1;
+                if(edit)if(auto b=edit->bindings.find(k.name);b!=edit->bindings.end())ch=b->second;
+                if(ch<0)if(auto b=input.automatic.find(k.name);b!=input.automatic.end())ch=b->second;
+                if(ch<0)continue;
+                if(k.mute){
+                    // Zero is outside this muted slider. Clamping an idle
+                    // automatic signal would silently enable a nonzero pose.
+                    if(it->second==0){out.weights.erase(it);out.enabled.erase(k.name);}
+                    continue;
+                }
+                if(!opposing)opposing.emplace(input.signals,input.available);
+                it->second=expression::compose(k,it->second,opposing->amount(ch));
+            }
+        }
     }
-    for(const auto& [key,value]:edit->manual){out.weights[key]=value;out.enabled.insert(key);}
+    if(edit)for(const auto& [key,value]:edit->manual){out.weights[key]=value;out.enabled.insert(key);}
     return out;
 }
 struct SlotView {
@@ -248,6 +319,7 @@ struct PanelData {
     std::wstring health=L"等待驱动";
     uint64_t revision=0,reloadRequest=0;
     uint64_t neutralRequest=0,previewStart=0;RowId previewRow{};
+    uint64_t localId{},localRevision{};
     InputPose live;std::filesystem::path file;bool dirty=false,loadFailed=false;
     std::shared_ptr<const Profile> effective=profile,saved=profile;
     // Caller holds lock; recalculated only on equipment, configuration or user edits.

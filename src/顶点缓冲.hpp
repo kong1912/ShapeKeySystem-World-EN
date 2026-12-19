@@ -112,6 +112,8 @@ struct Region {
     uint64_t serial{},auditSerial{},auditAt{};
     uint32_t auditCRC{};
     bool eyeAndMouth=false,equipmentChannel=false;
+    uint64_t meterRevision=UINT64_MAX;
+    std::array<const Key*,3> meters{}; // Same immutable mesh lifetime as Region::mesh.
     Weights previous;std::set<std::string> enabled;
     float time=0;bool evaluated=false,off=false;
     CopyOp probe(ID3D12Resource* vb)const{return {readback,0,vb,mesh->vertexOffset,mesh->neutral.size()};}

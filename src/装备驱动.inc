@@ -159,7 +159,8 @@ struct Runtime : Driver {
             // equipped parts. No profile, path, material or vertex count is fixed.
             std::vector<mirror::KeyedMesh> layout;
             std::vector<mirror::ShapePose> shapes;
-            const Weights* values=nullptr;
+            std::array<float,3> values{};
+            std::bitset<3> metered;
             bool manual=false;
             size_t vertices=0;
             for(unsigned i=0;i<parts.size();i++){
@@ -178,7 +179,16 @@ struct Runtime : Driver {
                     shapes.push_back({r.points,slot.epoch,audited[i]==&r?r.serial:0,r.shading});
                     auto it=profile.rows.find({p.id.path,m.ordinal});
                     if(it!=profile.rows.end()&&(!it->second.manual.empty()||it->second.time))manual=true;
-                    if(!values&&r.eyeAndMouth)values=&r.previous;
+                    if(!metered.all()&&m.relative){
+                        if(r.meterRevision!=revision){
+                            r.meters=expressionMeters(m,it==profile.rows.end()?nullptr:&it->second,config);
+                            r.meterRevision=revision;
+                        }
+                        for(size_t j=0;j<values.size();++j)if(!metered[j]&&r.meters[j]){
+                            values[j]=r.off?0.f:effectiveWeight(*r.meters[j],r.previous,&r.enabled);
+                            metered.set(j);
+                        }
+                    }
                 }
             }
             mirror::Body body;
@@ -189,7 +199,7 @@ struct Runtime : Driver {
             using M=mirror::Mode;
             auto mode=shapes.empty()?M::Waiting:input.mode=="off"?M::Paused:(manual||input.mode=="manual")?M::Manual:
                 input.mode!="auto"?M::Motion:input.face?M::Automatic:M::Waiting;
-            reflection.push(*channel,std::move(shapes),values,generation,revision,mode,std::move(body));
+            reflection.push(*channel,std::move(shapes),metered.all()?&values:nullptr,generation,revision,mode,std::move(body));
         }catch(...){channel->latest.store({});}
     }
     std::list<Snapshot> recent;
@@ -370,8 +380,7 @@ struct Runtime : Driver {
                 check(mesh.vertexOffset<=e.size&&n<=e.size-mesh.vertexOffset,"vertex window exceeds resource");
                 Region row;row.mesh=&mesh;
                 row.basisCRC=crc32(mesh.neutral);
-                auto has=[&](const char* name){return std::any_of(mesh.keys.begin(),mesh.keys.end(),[&](auto& k){return k.name==name;});};
-                row.eyeAndMouth=has("eye_close_L")&&has("eye_close_R")&&has("mouth_a1");
+                row.eyeAndMouth=std::ranges::all_of(legacyMeters(mesh),[](const Key* k){return k!=nullptr;});
                 row.upload=gpu.buffer(n,D3D12_HEAP_TYPE_UPLOAD);row.readback=gpu.buffer(n,D3D12_HEAP_TYPE_READBACK);
                 ++renderer.basisReads;row.last=row.checkedRead(gpu,vb.Get(),[&]{return valid(index,candidate);});
                 check(row.last==mesh.neutral||known(candidate,old,row),"GPU basis differs from installed MOD3");

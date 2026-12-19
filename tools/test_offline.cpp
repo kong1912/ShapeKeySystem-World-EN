@@ -2,6 +2,7 @@
 // Synthetic inputs only. No game process, loader, game files or GPU required.
 #include "版本.hpp"
 #include "面板方案.hpp"
+#include "表情镜同步.hpp"
 #include "平台接入.hpp"
 #include "NPC身份.hpp"
 #include "组合接口.hpp"
@@ -127,6 +128,180 @@ void cinematicTest() {
     m[owner+0x4a8]=id.data; body[12+9]='3';
     check(!npc::current(s,owner,id), "reused body resource");
     std::cout << "PASS cinematic NPC identity, owner and lifetime\n";
+}
+
+void baseLayerTest(){
+    Mesh m{};m.relative=true;m.keys.resize(2);
+    auto& k=m.keys[1];k.name="shape";k.value=.3f;k.high=1;k.mask=-1;
+    InputPose input;input.mode="auto";input.face=true;input.available.set();
+    RowSettings row;row.bindings[k.name]=SmileL;
+    Control control;
+    auto value=[&]{
+        auto p=resolvePose(input,&row,control,0,&m);
+        return effectiveWeight(k,p.weights,&p.enabled);
+    };
+    for(auto [signal,expected]:{std::pair{0.f,.3f},{.25f,.475f},{.5f,.65f},{1.f,1.f},{0.f,.3f}}){
+        input.signals[SmileL]=signal;
+        check(std::abs(value()-expected)<1e-6f,"automatic expression erased authored shape");
+    }
+    auto expect=[&](float v){check(std::abs(value()-v)<1e-6f,"wrong expression rest, range or priority");};
+    input.signals[FrownR]=1;expect(.3f);
+    input.signals[FrownL]=.5f;expect(.15f);
+    input.signals[FrownL]=1;expect(0);
+    input.available.reset(FrownL);expect(.3f);
+    input.available.set();
+    for(auto [src,other]:{std::pair{GazeUp,GazeDown},{GazeLeft,GazeRight},{EyePitchPosL,EyePitchNegL},
+                           {EyeYawNegR,EyeYawPosR},{HalfL,EyeWideL},{EyeWideR,ShutR},{PressL,Open},
+                           {BrowDownR,BrowUpR},{FrownL,SmileL},{PuffR,CheekInR}}){
+        row.bindings[k.name]=src;input.signals={};
+        input.signals[other]=.5f;expect(.15f);
+        input.signals[other]=1;expect(0);
+        input.signals[other]=0;expect(.3f);
+    }
+    row.bindings[k.name]=SmileL;
+    input.signals[SmileL]=.5f;
+    row.manual[k.name]=0;expect(0);row.manual.clear();expect(.65f);
+    control.manual[k.name]=0;input.base[k.name]=0;expect(0);
+    control.manual.clear();input.base.clear();
+    k.mute=1;expect(.5f);input.signals[SmileL]=0;expect(0);
+    k.low=.1f;expect(0);k.mute=0;expect(.3f);k.low=0;
+    input.signals[SmileL]=.5f;k.high=3;expect(.65f);
+    k.value=1.4f;expect(1.4f);k.value=0;expect(.5f);
+    k.value=.2f;k.high=.5f;input.signals[SmileL]=.25f;expect(.35f);
+    k.value=0;expect(.25f);input.signals[SmileL]=1;expect(.5f);
+    k.value=-.4f;k.low=-1;k.high=1;input.signals[SmileL]=.5f;expect(.3f);
+    k.high=-.1f;expect(-.25f);k.high=k.low;expect(-1);
+    k.value=.3f;k.low=0;k.high=1;
+    input.automatic[k.name]=SmileL;input.base[k.name]=.5f;
+    row.bindings.clear();expect(.65f);
+    auto inherited=resolvePose(input,nullptr,control,0,&m);
+    check(inherited.weights.at(k.name)==value(),"legacy automatic with no profile");
+    row.bindings[k.name]=-1;expect(.3f);
+    row.bindings[k.name]=SmileL;row.suppressed.insert(k.name);expect(.3f);
+    row.suppressed.clear();input.available.reset(SmileL);expect(.3f);
+    input.available.set();expect(.65f);
+    for(auto mode:{"play","motion","manual"}){
+        input.mode=mode;expect(.5f);
+    }
+    input.mode="auto";
+    auto replacement=m;replacement.keys[1].value=.74f;
+    check(std::abs(resolvePose(input,&row,control,0,&replacement).weights.at(k.name)-.87f)<1e-6f,"replacement rest");
+    expect(.65f);
+
+    // Same vertex, independent body delta and expression, with a 50% mask.
+    for(uint8_t version:std::array<uint8_t,2>{0,1}){
+        auto geo=decodeModel(triangle(true,k.name,10.f,version)).meshes.at(0);
+        geo.keys[1].value=.3f;geo.keys[1].mute=0;geo.keys.push_back(geo.keys[1]);
+        auto& body=geo.keys.back();body.name="custom";body.value=.4f;body.rows[0].v={0,2,0};
+        body.normals.clear();
+        const auto pose=resolvePose(input,&row,control,0,&geo);
+        auto vb=evaluate(geo,pose.weights,pose.time,&pose.enabled);
+        check(std::abs(at<float>(vb,0)-1.3f)<1e-6f&&at<float>(vb,4)==.4f,"overlapping vertex");
+        check(vb==evaluate(geo,{{"shape",.65f},{"custom",.4f}},0),"v1/v2 applied twice");
+        auto outfit=std::make_shared<mirror::Outfit>();outfit->pieces[2].rows=1;
+        outfit->keyed.push_back({2,0,geo.count,geo.stride,0,version!=0});
+        mirror::Body sample;sample.outfit=outfit;
+        mirror::ShapePose shape;shape.points=mirror::positions(vb,geo.stride);
+        if(version)shape.shading=mirror::shadingStream(vb,geo.stride);
+        mirror::Publisher publisher;mirror::Link link;
+        std::array<float,3> meters={effectiveWeight(geo.keys[1],pose.weights,&pose.enabled),0,.15f};
+        publisher.push(link,{shape},&meters,1,1,mirror::Mode::Automatic,std::move(sample));
+        auto frame=link.latest.load();
+        check(frame&&frame->eyeAndMouth&&frame->left==meters[0]&&frame->right==0&&frame->jaw==.15f&&
+              frame->shapes[0].points==shape.points&&frame->shapes[0].shading==shape.shading,"mirror pose diverged");
+    }
+    Mesh custom{};custom.relative=true;custom.keys.resize(4);
+    RowSettings customRow;
+    for(size_t i=1;i<=3;++i){
+        auto& meter=custom.keys[i];meter.name="meter"+std::to_string(i);
+        meter.high=1;meter.value=.1f*float(i);
+        customRow.bindings[meter.name]=int(i-1);
+    }
+    const auto hud=expressionMeters(custom,&customRow,Control{});
+    check(hud[0]==&custom.keys[1]&&hud[1]==&custom.keys[2]&&hud[2]==&custom.keys[3],"custom mirror aliases");
+    customRow.manual[hud[0]->name]=0;input.signals[Open]=.5f;
+    auto p=resolvePose(input,&customRow,control,0,&custom);
+    check(effectiveWeight(*hud[0],p.weights,&p.enabled)==0&&
+          std::abs(effectiveWeight(*hud[2],p.weights,&p.enabled)-.65f)<1e-6f,"mirror final values");
+    std::cout<<"PASS 0.300 0.475 0.650 1.000 0.300, opposition, ranges, mute, manual, reload and shared vertices\n";
+}
+
+void templateRestTest(){
+    namespace c=catalog;
+    size_t profiles=0,bindings=0,curved=0,split=0,meters=0;
+    for(const auto& t:c::templates){
+        std::vector<std::string_view> names;
+        for(int k=t.first;k<t.first+t.count;++k)names.push_back(c::rules[k].name);
+        RowSettings row;applyCharacter(row,c::matchNames(names),c::templateIndex(t.id),Control{});
+        Mesh m{};m.relative=true;m.keys.resize(2);
+        auto& key=m.keys[1];key.high=1;
+        size_t before=bindings;
+        for(auto& [name,ch]:row.bindings)if(ch>=0){
+            ++bindings;key.name=name;key.value=.3f;
+            InputPose in;in.mode="auto";in.face=true;in.available.set();
+            auto automatic=[&](float tongue=0){return resolvePose(in,&row,Control{},tongue,&m).weights.at(name);};
+            check(automatic()==.3f,"neutral template");
+            // Exercise one positive input at a time so the reference signal
+            // includes each profile's curves, not a guessed raw coefficient.
+            bool active=false;
+            for(int i=0;i<SignalCount;++i){
+                in.signals={};in.signals[i]=.73f;
+                const float s=signalValue(ch,in,.52f).value_or(0.f);
+                if(!s)continue;
+                check(std::abs(automatic(.52f)-(.3f+.7f*s))<1e-6f,"template gain");
+                key.value=0;check(automatic(.52f)==s,"changed zero rest");
+                key.value=.3f;active=true;break;
+            }
+            if(!active){ // Products and thresholds requiring more than one input.
+                in.signals={};in.signals[SmileL]=in.signals[SmileR]=in.signals[LidLiftL]=in.signals[LidLiftR]=.5f;
+                in.signals[WideL]=in.signals[WideR]=.8f;
+                auto s=signalValue(ch,in,0);
+                check(s&&*s>0&&std::abs(automatic()-(.3f+.7f*(*s)))<1e-6f,"compound formula");
+            }
+            if(ch>=c::ruleBase)++curved;
+            in.signals={};in.signals[EyePitchPosL]=in.signals[EyePitchPosR]=1;
+            if(signalValue(ch,in,0)==1.f){
+                in.signals={};in.signals[EyePitchNegL]=.5f;in.signals[EyePitchNegR]=.5f;
+                check(std::abs(automatic()-.15f)<1e-6f,"paired eye direction formula");++split;
+            }
+        }
+        if(bindings>before)++profiles;
+        Mesh all{};all.relative=true;all.keys.resize(1);
+        for(auto name:names)all.keys.emplace_back().name=name;
+        auto hud=expressionMeters(all,&row,Control{});
+        if(hud[0]&&hud[1]&&hud[2])++meters;
+    }
+    check(profiles==std::size(c::templates)&&meters==profiles&&split&&curved,"template coverage");
+    std::cout<<"PASS authored rest across "<<profiles<<" profiles, "<<bindings<<" mapped keys, "<<curved
+             <<" formula bindings, "<<meters<<" mirror sets, "<<split<<" bilateral or per-eye pitch bindings\n";
+}
+
+void takeoverRestTest(){
+    Mesh m{};m.relative=true;m.materialName="demo";m.keys.resize(2);
+    auto& k=m.keys[1];k.high=1;k.name="custom";k.value=.3f;
+    RowSettings row;row.bindings[k.name]=Open;
+    InputPose input;input.mode="auto";input.face=true;input.available.set();input.signals[Open]=.5f;
+    combo::Library lib;
+    combo::Snapshot snap;snap.actor.kind=WSK_LOCAL;snap.add(m,2,"pl/test",1,2);snap.initialize(lib,false);
+    auto& published=snap.keys.at(0);
+    EquippedRow entry{};entry.part=2;entry.id={"pl/test",0};entry.signature=meshSignature(m);entry.mesh=&m;
+    snap.actor.status=WSK_OK;
+    auto tick=[&](uint64_t now,float expected){
+        auto pose=resolvePose(input,&row,Control{},0,&m);
+        snap.mix(2,0,pose,&row,now);
+        check(published.initial==.3f&&std::abs(published.current-expected)<1e-6f&&
+              published.current==pose.weights.at(k.name),"override differs from output");
+    };
+    tick(1,.65f);
+    snap.plan[1]={"WorldDiff",nullptr,0.f,1.f,{0,100,0},1};tick(5,0);
+    check(snap.controlledValue(entry,1)==0,"panel missed explicit zero");
+    snap.actor.kind=WSK_PEER;check(!snap.controlledValue(entry,1),"stale peer on local panel");snap.actor.kind=WSK_LOCAL;
+    check(std::abs(published.base-.65f)<1e-6f,"WSK base lost");
+    input.signals[Open]=0;snap.plan.clear();tick(10,0);tick(60,.15f);tick(110,.3f);
+    check(!published.owner[0]&&!snap.controlledValue(entry,1),"lease retained");
+    combo::Channel channel;snap.plan[1]={"@preset",&channel,.2f,1.f,{},2};tick(120,.2f);
+    snap.plan.clear();tick(130,.3f);
+    std::cout<<"PASS explicit group, WSK zero and return to live authored rest\n";
 }
 
 void npcEquipmentTest(){
@@ -472,6 +647,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
+        baseLayerTest(); templateRestTest(); takeoverRestTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;

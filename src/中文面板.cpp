@@ -169,8 +169,10 @@ bool eligible(const EquippedRow& row,const Key& k,int category,const std::wstrin
     if(category==6)return hasManual(*row.mesh,k,settingsFor(&row));
     return true;
 }
+WSK_Target localTarget{};
 void sampleState(){
     std::lock_guard guard(data->lock);current=data->effective;legacy=data->control;live=data->live;health=data->health;
+    localTarget={data->localId,data->localRevision};
 }
 std::wstring emptyEquipment(const Outfit* outfit){
     if(!outfit)return L"等待猎人";
@@ -223,6 +225,12 @@ void showKey(bool updateSource){
     if(m->relative){
         v=mode=="off"?0:effectiveWeight(*k,driven.weights,&driven.enabled);
     }else v=mode=="off"?lo:std::clamp(v,lo,hi);
+    if(mode!="off"&&localTarget.id&&GetCapture()!=h(Slider)){
+        const auto& row=*selectedRow();const size_t index=selection()->key;
+        auto& db=combo::service();
+        std::lock_guard guard(db.lock);
+        if(auto* a=db.lookup(localTarget))v=a->controlledValue(row,index).value_or(v);
+    }
     int pos=hi>lo?int(std::lround(1000*std::clamp((v-lo)/(hi-lo),0.f,1.f))):0;
     if(GetCapture()!=h(Slider)&&SendMessageW(h(Slider),TBM_GETPOS,0,0)!=pos)
         SendMessageW(h(Slider),TBM_SETPOS,TRUE,pos);

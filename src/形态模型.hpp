@@ -208,6 +208,9 @@ inline void finish(Bytes& vb,const Mesh& m,const std::vector<Vec3>& offsets){
     }
 }
 }
+inline float initialWeight(const Key& k){
+    return k.mute?0.f:std::clamp(k.value,k.low,k.high);
+}
 inline float effectiveWeight(const Key& k,const Weights& weights,const std::set<std::string>* enabled){
     if(k.mute&&(!enabled||!enabled->contains(k.name)))return 0;
     auto it=weights.find(k.name);

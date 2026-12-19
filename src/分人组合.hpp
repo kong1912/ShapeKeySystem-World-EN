@@ -133,12 +133,26 @@ struct Snapshot {
         };
         if(!m.relative)push("@time",m.keys.front().frame,m.keys.back().frame,m.time,WSK_ABSOLUTE);
         else for(size_t i=1;i<m.keys.size();i++){
-            auto& k=m.keys[i];push(k.name,k.low,k.high,k.mute?0.f:std::clamp(k.value,k.low,k.high),k.mute?WSK_MUTED:0);
+            auto& k=m.keys[i];push(k.name,k.low,k.high,initialWeight(k),k.mute?WSK_MUTED:0);
         }
         row.end=U(keys.size());rows.push_back(row);
         if((actor.kind==WSK_NPC||actor.kind==WSK_CINEMATIC)&&attachment&&model&&part<5&&hasEquipment(m))
             for(U i=row.first;i<row.end;++i)
                 if(!m.relative||equipmentDelta(m,1+i-row.first))keys[i].flags|=WSK_EQUIPMENT;
+    }
+    // A lease or its exit ramp is the final layer on the local expression
+    // slider. The UI must also verify the actor handle before reading this.
+    std::optional<float> controlledValue(const EquippedRow& row,size_t index)const{
+        if(actor.status!=WSK_OK||(actor.kind!=WSK_LOCAL&&actor.kind!=WSK_PREVIEW))return {};
+        if(!row.mesh||!index||index>=row.mesh->keys.size())return {};
+        for(auto& r:rows)if(r.part==U(row.part)&&r.ordinal==row.mesh->ordinal){
+            const auto offset=row.mesh->relative?index-1:0;
+            if(offset>=r.end-r.first)return {};
+            const auto& k=keys[r.first+offset];
+            if(k.status==WSK_OK&&k.owner[0]&&row.signature==k.signature&&canonical(row.id.first)==k.path&&
+               (row.mesh->relative?row.mesh->keys[index].name==k.name:bool(k.flags&WSK_ABSOLUTE)))return k.current;
+        }
+        return {};
     }
     bool matches(const Preset& p)const{
         return p.accepts(actor)&&(p.bind=="*"||std::find(models.begin(),models.end(),p.bind)!=models.end());
