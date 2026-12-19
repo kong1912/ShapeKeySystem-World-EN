@@ -70,11 +70,12 @@
                 }
                 if(s.attempt.owner==subject)s.attempt.owner=next;
             }
+            face.resetNeutral();faceWindow.clear();expected={};blinkMeter={};
             face.source=subject=next;return;
         }
         mirror::invalidate();reader.release();routes.clear();
         for(auto& v:visitors)v.reset();npcWatch.clear();
-        isolate={};sharedUntil={};lastSelfRow=lastSelfToken=0;frameSeat={};expected={};localFrame={};faceWindow.clear();
+        isolate={};sharedUntil={};lastSelfRow=lastSelfToken=0;frameSeat={};expected={};localFrame={};faceWindow.clear();blinkMeter={};
         for(auto& s:parts){
             remember(s.active);auto n=s.epoch+1;s={};s.epoch=n;
         }

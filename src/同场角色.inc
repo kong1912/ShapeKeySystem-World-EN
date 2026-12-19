@@ -42,6 +42,7 @@
         }
     }
     void appendRoutes(const Driver& a){
+        if(!a.currentFace())return;
         if(a.subject.nonPlayer()&&!a.equipmentOnly&&(!a.faceWindow.used||!a.face.npcRig.compatible||!a.expected.face))return;
         for(auto& s:a.parts)if(s.ready&&s.active.isolated&&s.active.generation==generation&&
                 std::all_of(s.active.rows.begin(),s.active.rows.end(),[](auto& r){return r.evaluated;}))

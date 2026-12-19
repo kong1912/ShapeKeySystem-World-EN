@@ -47,8 +47,14 @@
                         previous=&s;
                         bool ok=s.ready&&t.epoch==s.epoch&&generation==p.generation&&
                             (p.isolated||t.driver==this)&&stillEquipped(t.index,p.id)&&
-                            (t.driver!=this||frameSeat.current(subject))&&(audit||t.driver->currentFace());
+                            (t.driver!=this||frameSeat.current(subject));
                         if(!ok){s.changed();stale=true;++prunedUpdates;}
+                        else if(!audit&&!t.driver->currentFace()){
+                            // Re-evaluate on the next sample, without invalidating
+                            // unrelated equipment, resources or external leases.
+                            for(auto& op:batch)if(op.driver==t.driver)op.row->evaluated=false;
+                            t.driver->reusable=false;stale=true;++prunedUpdates;
+                        }
                         // Even a rejected frame may have a prior solo pose to withdraw.
                         if(!p.isolated&&t.driver==this)direct=true;
                     }
@@ -75,7 +81,7 @@
                 copies.clear();
                 if(withdraw&&!gpu.broken)retireSolo();
                 if(stale&&!gpu.broken&&!attempt){
-                    std::erase_if(batch,[](auto& t){return !t.slot().ready;});
+                    std::erase_if(batch,[&](auto& t){return !t.slot().ready||(!audit&&!t.row->evaluated);});
                     if(batch.empty())return false;
                     continue;
                 }
@@ -140,7 +146,7 @@
         ++frames;
         if(!stagedCopies.empty())commitGroup();
         stagedCopies.clear();
-        if(!gpu.broken&&localFrame.profile)reflect(localFrame.input,*localFrame.profile,localFrame.revision,localFrame.audited);
+        if(!gpu.broken&&localFrame.profile&&currentFace())reflect(localFrame.input,*localFrame.profile,localFrame.revision,localFrame.audited);
         else mirror::invalidate();
         auto tick=GetTickCount64();
         if(tick>=lastReport+30000&&frames){

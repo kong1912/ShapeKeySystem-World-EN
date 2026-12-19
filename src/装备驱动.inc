@@ -74,7 +74,12 @@ struct Driver {
     uint64_t solved{},solvedRevision{},solvedGeneration{};
     bool reusable{},hasCues{};
     FacePose::Identity expected{};
-    bool currentFace() const{return FacePose::currentOwner(subject,expected);}
+    bool currentFace() const{
+        if(!expected.face)return true;
+        if(!FacePose::currentOwner(subject,expected))return false;
+        if(subject.nonPlayer())return true;
+        return solvedGeneration==face.generation&&face.sameEyes(face.liveIdentity());
+    }
     bool idleCandidate(uint64_t now){
         uint64_t draw=0;
         for(const auto& s:parts)if(s.ready)for(const auto& route:s.active.routes)

@@ -114,15 +114,16 @@ static void acceptCombos(Driver& d,bool ok){
                !stillEquipped(i,p.id))ok=false;
         }
     }
+    const bool changedFace=!d.subject.nonPlayer()&&d.expected.face&&!d.currentFace();
     auto& db=combo::service();std::lock_guard guard(db.lock);
     auto n=db.lookup(d.combination);if(!n)return;
     for(unsigned i=0;i<5;i++){
         auto& s=d.parts[i];
         if(CombinePiece::describe(s,d.subject.nonPlayer())!=d.mounted.pieces[i])ok=false;
-        if(s.ready)for(auto& row:s.active.rows)if(!row.evaluated)ok=false;
+        if(s.ready&&!changedFace)for(auto& row:s.active.rows)if(!row.evaluated)ok=false;
     }
     if(!ok){db.actors.erase(d.combination.id);++db.revision;}
-    else {
+    else if(!changedFace){
         n->actor.status=n->readyStatus();
         d.equipmentOnly=n->noFaceInput&&n->actor.status==WSK_PARTIAL;
     }

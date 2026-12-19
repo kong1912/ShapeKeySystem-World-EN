@@ -2,7 +2,7 @@
 #include "版本.hpp"
 #include "世界装备接口.hpp"
 #include "NPC装配.hpp"
-#include "信浓表情组合.hpp"
+#include "自动信号.hpp"
 #include "顶点缓冲.hpp"
 #include "分人绘制.hpp"
 #include "实例缓冲.hpp"
@@ -67,7 +67,7 @@ void log(const std::string& s){
                 // A pose pointer may flip buffers. The live person, attachment
                 // and skeleton must still be the one that produced this sample.
                 auto& f=actor.faceWindow;
-                input.face=f.good&&f.owner.sameRig(face.liveIdentity())&&
+                input.face=f.good&&face.sameEyes(face.liveIdentity())&&f.owner.sameRig(face.rig)&&
                     (!subject.nonPlayer()||(f.owner.face&&face.npcRig.compatible&&f.data.valid.any()));
                 f.used=input.face;
                 if(input.face){
@@ -85,38 +85,14 @@ void log(const std::string& s){
                 input.face=face.read(raw);if(input.face)actor.expected=face.rig;
             }
             actor.reusable=remote&&input.face&&face.strength==1&&(actor.faceWindow.confirmed||actor.faceWindow.probed);
+            if(actor.solvedGeneration!=face.generation){
+                for(auto& slot:parts)for(auto& row:slot.active.rows)row.evaluated=false;
+                if(!remote)blinkMeter={};
+            }
             actor.solved=face.computations;actor.solvedGeneration=face.generation;actor.solvedRevision=revision;
             input.available=raw.valid;
             if(!remote&&input.face!=faceValid){log(input.face?"native face signals active":"native face signals unavailable");faceValid=input.face;}
-            auto normalize=[&](int begin,int end){
-                for(int i=begin;i<end;++i)if(raw.valid[i]){
-                    input.signals[i]=defaultSignalWeight(i,raw.value[i]);
-                    // Only automatic native lids. Explicit calibration below
-                    // replaces this value; composites and meshes consume it once.
-                    if(i==BlinkL||i==BlinkR)
-                        input.signals[i]=blinkResponse(input.signals[i],profile->blinkPercent());
-                }
-                for(const auto& b:config.signals)if(int(b.channel)>=begin&&int(b.channel)<end&&raw.valid[b.channel]){
-                    float weight=faceWeight(raw.value[b.channel],b.zero,b.full);
-                    input.signals[b.channel]=weight;
-                    if(!config.manual.contains(b.name)){
-                        w[b.name]=weight;input.automatic[b.name]=int(b.channel);
-                    }
-                }
-            };
-            normalize(0,BrowSurpL);
-            composeShinano(raw,input.signals);
-            for(int side=0;side<2;++side){
-                const auto narrow=side?NarrowR:NarrowL,smile=side?SmileR:SmileL;
-                if(raw.valid[narrow]&&raw.valid[Open]){
-                    const float round=input.signals[narrow],jaw=input.signals[Open];
-                    raw.set(side?FunnelR:FunnelL,round*jaw);
-                    raw.set(side?PuckerR:PuckerL,round*(1.f-jaw));
-                }
-                if(raw.valid[smile]&&std::isfinite(raw.detail[side].cheekUp))
-                    raw.set(side?MinorSmileR:MinorSmileL,input.signals[smile]*faceWeight(raw.detail[side].cheekUp,.025f,.27f));
-            }
-            normalize(BrowSurpL,SignalCount);
+            automaticSignals(raw,input.face&&!face.eyeMap.identity?&face.original:nullptr,*profile,config,input,w);
             if(input.face&&face.strength<1){
                 for(auto& value:input.signals)value*=face.strength;
                 for(auto& [key,value]:w)if(!config.manual.contains(key))value*=face.strength;
@@ -126,6 +102,13 @@ void log(const std::string& s){
             if(!subject.nonPlayer()&&(!remote||actor.hasCues)&&nativeMotion(subject,motion,frame)){input.motion=motion;input.frame=frame;}
             auto tick=GetTickCount64();
             if(!remote&&input.face&&tick>=nextSampleReport){nextSampleReport=tick+30000;
+                const auto& eyes=face.eyeSettings;
+                const char* path=eyes.path==eyelids::Path::oldPlugin?"original (no WMP face API)":
+                    eyes.path==eyelids::Path::unknown?"original (WMP missing)":
+                    eyes.path==eyelids::Path::unsupported?"original (unverified tables)":
+                    eyes.path==eyelids::Path::native?"native":eyes.path==eyelids::Path::snapshot?"WMP":"original";
+                log(std::string("lids source=")+path+" map="+(face.eyeMap.identity?"identity":"reference")+
+                    " credible="+std::to_string(face.calibration.credible)+" generation="+std::to_string(face.generation));
                 log("face snapshots committed="+std::to_string(face.commits)+" changedDuringRead="+std::to_string(face.mismatches)+" held="+std::to_string(face.holds)+" resetCandidates="+std::to_string(face.resetReads)+" stableResetRejected="+std::to_string(face.blockedPivots));}
         }else if(input.mode=="play"){
             float t=fmodf(std::chrono::duration<float>(Clock::now()-started).count(),config.length);

@@ -6,6 +6,7 @@
 #include <cmath>
 #include "角色场景.hpp"
 #include "原生表情.hpp"
+#include "猎人眼睑.hpp"
 #include "运行状态.hpp"
 #include "姿态发布检查.hpp"
 #include "NPC表情.hpp"
@@ -201,7 +202,18 @@ inline bool nativeMotion(const ActorRef& owner,unsigned& id,float& frame) {
 }
 // Steam 421810 native face. Use local poses because the displayed helmet can
 // hide the original face. Skeleton indices vary; resolve each ID and its parent.
-struct FacePose {
+struct FaceCenters {
+    NeutralProgress calibration{};
+    std::array<NeutralAxis,10> neutral{};
+    std::array<std::array<NeutralAxis,12>,2> expressionNeutral{};
+    std::array<NeutralAxis,3> mouthCenter{};
+    template<typename Fn> void axes(Fn f){
+        for(auto& a:neutral)f(a);
+        for(auto& group:expressionNeutral)for(auto& a:group)f(a);
+        for(auto& a:mouthCenter)f(a);
+    }
+};
+struct FacePose : FaceCenters {
     ActorRef source{};
     struct Identity {
         uintptr_t actor{},face{},model{},skeleton{},pose{};unsigned count{};
@@ -217,7 +229,14 @@ struct FacePose {
     std::array<int,119> index{},parent{};
     std::vector<std::array<unsigned char,192>> buffer;
     Snapshot first{},current{},pendingPose{},confirmedPose{};
-    NeutralProgress calibration{};
+    // Separate neutral history for explicit control.txt ranges in native units.
+    FaceCenters originalCenters{};
+    RawFace original{};
+    eyelids::Settings eyeSettings{};
+    eyelids::Map eyeMap{};
+    eyelids::Stamp firstEyes{};
+    eyelids::Sample lids{};
+    bool eyeLayout=false;
     npc::FaceLayout npcRig{};
     npc::Calibration npcScale{};
     uint64_t changes{},computations{},lastChange{},lastSample{},generation{};
@@ -234,12 +253,10 @@ struct FacePose {
         return mask;
     }
     float strength=1;RawFace accepted{};Clock::time_point lastAccepted{};
-    std::array<NeutralAxis,10> neutral{};
-    std::array<std::array<NeutralAxis,12>,2> expressionNeutral{};
-    std::array<NeutralAxis,3> mouthCenter{};
     uint64_t mismatches=0,holds=0,commits=0,resetReads=0,blockedPivots=0;
     void resetNeutral(){
         neutral={};expressionNeutral={};mouthCenter={};accepted={};lastAccepted={};
+        originalCenters={};original={};lids={};confirmedPose={};
         calibration={};if(source.nonPlayer()&&npcRig.compatible)npcScale.reset();
         lastChange=lastSample=0;hasConfirmed=false;++generation;
     }
@@ -262,6 +279,7 @@ struct FacePose {
     }
     void attach(const Identity& s){
         npcRig={};npcScale={};
+        eyeLayout=false;eyeSettings={};eyeMap={};
         resetNeutral();index.fill(-1);parent.fill(-1);buffer.resize(s.count);
         bool unique=true;unsigned heads=0;
         for(unsigned i=0;i<s.count;++i){
@@ -286,6 +304,8 @@ struct FacePose {
                 if(!npcScale.reset())npcRig.compatible=false;
             }
         }
+        eyeLayout=!source.nonPlayer()&&s.count==132&&unique&&heads==1&&
+            parent[21]==314&&parent[25]==314&&parent[34]==327&&parent[38]==327;
         present.reset();pivots={};pendingPose={};
         for(unsigned i=0;i<5&&!npcRig.flat;++i){
             int j=index[pivotIds[i]-300];if(j<0)continue;
@@ -325,11 +345,36 @@ struct FacePose {
         v[0]=2*(x*z+w*y)/norm;v[1]=2*(y*z-w*x)/norm;v[2]=1-2*(x*x+y*y)/norm;
         return v[2]>.5f;
     }
-    template<typename Fn> void axes(Fn f){
-        for(auto& a:neutral)f(a);
-        for(auto& group:expressionNeutral)for(auto& a:group)f(a);
-        for(auto& a:mouthCenter)f(a);
+    bool eyeStamp(const Identity& s,eyelids::Stamp& stamp)const{
+        if(!eyeLayout){stamp={};return true;}
+        return eyelids::capture({sizeof(eyelids::Request),1,s.actor,s.face,s.model,s.skeleton,s.pose,s.count,0},stamp,source.preview());
     }
+    bool sameEyes(const Identity& s)const{
+        eyelids::Stamp now;
+        return s.sameRig(rig)&&eyeStamp(s,now)&&now.config==eyeSettings;
+    }
+    static eyelids::Four heights(const Snapshot& frame){
+        return {frame[21].xyz[1],frame[25].xyz[1],frame[34].xyz[1],frame[38].xyz[1]};
+    }
+    bool prepareEyes(const Identity& s){
+        if(!eyeStamp(s,firstEyes))return false;
+        auto& next=firstEyes.config;
+        if(next!=eyeSettings){
+            resetNeutral();pivots={};pendingPose={};eyeMap={};
+            if(next.enabled()){
+                auto transform=eyelids::Map::prepare(next.actual,next.reference);
+                if(!transform)return false;
+                eyeMap=*transform;
+            }
+            eyeSettings=next;
+        }
+        return true;
+    }
+    bool stableEyes(const Identity& s,const eyelids::Stamp& before,const Snapshot& pose)const{
+        eyelids::Stamp after;
+        return eyeStamp(s,after)&&before.matches(after,heights(pose))&&after.config==eyeSettings;
+    }
+    bool busy()const{return calibration.busy()||(!eyeMap.identity&&originalCenters.calibration.busy());}
     static void gaze(RawFace& r,const float (&a)[3],const float (&b)[3]){
         float x=a[0]+b[0],y=a[1]+b[1],z=a[2]+b[2];
         constexpr float degrees=57.2957795f;
@@ -348,24 +393,36 @@ struct FacePose {
 #include "艾露表情.inc"
     void measure(RawFace& r,bool changed){
         if(source.nonPlayer()&&npcRig.feline){measureOtomo(r,changed);return;}
-        float l=position(321,314,1)-position(325,314,1);
-        float right=position(334,327,1)-position(338,327,1);
+        const eyelids::Four y{position(321,314,1),position(325,314,1),position(334,327,1),position(338,327,1)};
+        lids={y,y};
+        if(!eyeMap.identity){
+            auto corrected=eyeMap.apply(y);
+            if(!corrected)return;
+            lids=*corrected;
+            original={};measureDomain(original,changed,y,originalCenters);
+            originalCenters.axes([&](auto& a){originalCenters.calibration.settling|=a.moving;});
+        }
+        measureDomain(r,changed,lids.reference,*this);
+        if(eyeMap.identity)original=r;
+    }
+    void measureDomain(RawFace& r,bool changed,const eyelids::Four& y,FaceCenters& centers){
+        float l=y[0]-y[1],right=y[2]-y[3];
         float jaw=position(381,373,1)-position(388,373,1);
         if(source.nonPlayer())npcScale.adapt(l,right,jaw,changed);
         r.set(BlinkL,l);r.set(BlinkR,right);r.set(Open,jaw);
         float a[3],b[3];
         if(eyeDirection(315,314,a)&&eyeDirection(328,327,b))gaze(r,a,b);
-        calibration.advance(r,changed);
-        if(source.nonPlayer())calibration.settling|=npcScale.moving();
-        axes([&](auto& a){a.begin(calibration);});
+        centers.calibration.advance(r,changed);
+        if(source.nonPlayer())centers.calibration.settling|=npcScale.moving();
+        centers.axes([&](auto& a){a.begin(centers.calibration);});
         float lipX=.5f*(position(381,373,0)+position(388,373,0));
-        mouthCenter[0].measure(r,lipX,LipLeft,LipRight);
-        mouthCenter[1].measure(r,.5f*(position(381,373,1)+position(388,373,1)),LipUp,LipDown);
-        mouthCenter[2].measure(r,position(388,373,1),ChinUp);
+        centers.mouthCenter[0].measure(r,lipX,LipLeft,LipRight);
+        centers.mouthCenter[1].measure(r,.5f*(position(381,373,1)+position(388,373,1)),LipUp,LipDown);
+        centers.mouthCenter[2].measure(r,position(388,373,1),ChinUp);
         for(int side=0;side<2;++side){
             bool left=side==0;unsigned corner=left?384:385;
             float outer=.5f*(position(left?306:312,418,1)+position(left?307:311,418,1));
-            auto* axis=neutral.data()+side*5;
+            auto* axis=centers.neutral.data()+side*5;
             axis[0].measure(r,outer,left?BrowUpL:BrowUpR,left?BrowDownL:BrowDownR);
             axis[1].measure(r,position(left?308:310,418,1)-outer,left?InnerUpL:InnerUpR,left?InnerDownL:InnerDownR);
             axis[2].measure(r,position(corner,373,1),left?SmileL:SmileR,left?FrownL:FrownR);
@@ -373,9 +430,9 @@ struct FacePose {
             axis[3].measure(r,width,left?WideL:WideR,left?NarrowL:NarrowR);
             float inward=(position(309,418,0)-position(left?308:310,418,0))*(left?1.f:-1.f);
             axis[4].measure(r,inward,left?BringL:BringR);
-            auto& detail=r.detail[side];auto& base=expressionNeutral[side];
-            detail.upper=base[0].centered(position(left?321:334,left?314:327,1));
-            detail.lower=base[1].centered(position(left?325:338,left?314:327,1));
+            auto& detail=r.detail[side];auto& base=centers.expressionNeutral[side];
+            detail.upper=base[0].centered(y[side*2]);
+            detail.lower=base[1].centered(y[side*2+1]);
             detail.cheekUp=base[2].centered(position(left?363:368,4,1));
             // Upper/mid cheek lifts during a smile; the lower cheek expands
             // diagonally out and forward on the authored puff target.
@@ -402,21 +459,23 @@ struct FacePose {
     // tick. A cheap match is never published as a newly confirmed sample.
     bool unchanged(Identity& who)const{
         __try{
-            if(!hasConfirmed||!accepted.valid.any()||calibration.busy()||pivots.pending.any())return false;
+            if(!hasConfirmed||!accepted.valid.any()||busy()||pivots.pending.any())return false;
             auto s=identity();
             if(s!=rig||!s.pose)return false;
+            eyelids::Stamp before;
+            if(!eyeStamp(s,before)||before.config!=eyeSettings)return false;
             for(size_t i=0;i<index.size();++i)if(index[i]>=0){
                 auto p=reinterpret_cast<const unsigned char*>(s.pose)+192*index[i];
                 if(source.nonPlayer()&&field<uint32_t>(reinterpret_cast<uintptr_t>(p),0xa0)!=300u+i)return false;
                 if(memcmp(p+0x70,confirmedPose[i].q.data(),16)||memcmp(p+0x90,confirmedPose[i].xyz.data(),12))return false;
             }
-            if(identity()!=s)return false;
+            if(!stableEyes(s,before,confirmedPose)||identity()!=s)return false;
             who=s;return true;
         }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }
     bool hold(const Identity& s,RawFace& out){
         const auto age=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-lastAccepted).count();
-        strength=holdStrength(s.sameRig(rig)&&lastAccepted!=Clock::time_point{},age);
+        strength=holdStrength(lastAccepted!=Clock::time_point{}&&sameEyes(s),age);
         if(strength>0){out=accepted;++holds;return out.valid.any();}
         return false;
     }
@@ -431,7 +490,7 @@ struct FacePose {
             if(!s.face||!s.pose)return;
             if(!s.sameRig(rig))attach(s);
             if(source.nonPlayer()&&!npcRig.compatible)return;
-            if(!copyPose(s.pose,first))return;
+            if(!prepareEyes(s)||!copyPose(s.pose,first))return;
             if(identity()==s){pending=s;primed=Clock::now();}
         }__except(EXCEPTION_EXECUTE_HANDLER){pending={};}
     }
@@ -451,7 +510,7 @@ struct FacePose {
             return hold(s,out);
         }
         for(int attempt=0;attempt<(staged?1:2);++attempt){
-            if(!staged&&!copyPose(s.pose,first)){++mismatches;continue;}
+            if(!staged&&(!prepareEyes(s)||!copyPose(s.pose,first))){++mismatches;continue;}
             std::array<Point3,5> values;
             if((atBind(first,values)&pivots.learned).any())++resetReads;
             if(!staged)Sleep(2);
@@ -459,7 +518,8 @@ struct FacePose {
             if(!s.sameRig(end)){rig={};resetNeutral();return false;}
             if(!end.pose)return hold(end,out);
             if(end.pose==s.pose){
-                if(copyPose(end.pose,current)&&identity()==end&&!memcmp(first.data(),current.data(),sizeof(first))){
+                if(copyPose(end.pose,current)&&!memcmp(first.data(),current.data(),sizeof(first))&&
+                   stableEyes(end,firstEyes,current)&&identity()==end){
                     bool changed=false;auto rest=atBind(current,values);
                     bool moving=pivots.pending.any()&&memcmp(current.data(),pendingPose.data(),sizeof(current))!=0;
                     if(!pivots.accept(present,rest,values,moving,GetTickCount64(),changed)){
@@ -477,7 +537,7 @@ struct FacePose {
                     const auto tick=GetTickCount64();
                     const bool different=!hasConfirmed||memcmp(current.data(),confirmedPose.data(),sizeof(current))!=0;
                     if(different){confirmedPose=current;++changes;lastChange=tick;}
-                    if(different||calibration.busy()){
+                    if(different||busy()){
                         out={};measure(out,different);++computations;
                         axes([&](auto& a){calibration.settling|=a.moving;});
                         accepted=out;
