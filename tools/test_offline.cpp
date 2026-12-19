@@ -245,10 +245,12 @@ void templateRestTest(){
             // includes each profile's curves, not a guessed raw coefficient.
             bool active=false;
             for(int i=0;i<SignalCount;++i){
-                in.signals={};in.signals[i]=.73f;
+                const bool up=i==GazeUp||i==EyePitchPosL||i==EyePitchPosR;
+                in.signals={};in.signals[i]=up?.33f:.73f;
                 const float s=signalValue(ch,in,.52f).value_or(0.f);
                 if(!s)continue;
-                check(std::abs(automatic(.52f)-(.3f+.7f*s))<1e-6f,"template gain");
+                const float expected=up?.3f+.12f*s/.42f:.3f+.7f*s;
+                check(std::abs(automatic(.52f)-expected)<1e-6f,"template gain");
                 key.value=0;check(automatic(.52f)==s,"changed zero rest");
                 key.value=.3f;active=true;break;
             }
@@ -562,6 +564,44 @@ void upwardGazeTest() {
                       equal(defaultSignalWeight(channel,22.7f),.3937247f), "upward gaze response");
     }
 
+    Mesh face{};face.relative=true;face.keys.resize(2);
+    auto& iris=face.keys[1];iris.name="custom_up";iris.high=1;iris.value=.3f;
+    RowSettings look;look.bindings[iris.name]=GazeUp;
+    InputPose probe;probe.mode="auto";probe.face=true;probe.available.set();
+    auto read=[&]{return resolvePose(probe,&look,Control{},0,&face).weights.at(iris.name);};
+    probe.signals[GazeUp]=defaultSignalWeight(GazeUp,13.f);
+    std::cout<<"Automatic up with rest 0.3 at 13 degrees: "<<read()<<"\n";
+    check(equal(read(),.3f+.12f*probe.signals[GazeUp]/.42f),"upward gaze exceeded remaining travel");
+    for(int ch:{GazeUp,EyePitchPosL,EyePitchPosR}){
+        look.bindings[iris.name]=ch;probe.signals={};
+        for(float rest:{0.f,.08f,.3f,.42f,.65f}){
+            iris.value=rest;
+            float last=rest;
+            for(float angle:{0.f,1.2f,3.56f,6.f,13.f,22.7f,60.f}){
+                const float signal=defaultSignalWeight(ch,angle);
+                probe.signals[ch]=signal;
+                float value=read();
+                check(equal(value,rest+std::max(.42f-rest,0.f)*signal/.42f)&&
+                      value>=last&&value<=std::max(.42f,rest)+1e-6f,"gaze rest or endpoint");
+                if(rest==0)check(value==signal,"zero rest gaze changed");
+                if(rest>=.42f)check(value==rest,"authored high rest drifted");
+                last=value;
+            }
+            probe.signals[ch]=0;check(read()==rest,"gaze did not return to rest");
+        }
+    }
+    probe.signals={};iris.value=.3f;look.bindings[iris.name]=GazeUp;
+    probe.signals[GazeDown]=.5f;check(equal(read(),.15f),"gaze opposite release");
+    probe.signals={};probe.signals[GazeUp]=.2f;iris.high=.35f;
+    check(equal(read(),.3f+.05f*.2f/.35f),"narrow upward range");
+    iris.high=2;check(equal(read(),.3f+.12f*.2f/.42f),"wide upward range");
+    iris.mute=1;check(read()==.2f,"muted upward rest");
+    iris.mute=0;iris.high=1;
+    Control custom;custom.signals.push_back({GazeUp,0,10,iris.name});
+    probe.signals[GazeUp]=.5f;
+    check(equal(resolvePose(probe,&look,custom,0,&face).weights.at(iris.name),.65f),"explicit linear range clipped");
+    probe.automatic[iris.name]=GazeUp;probe.base[iris.name]=.5f;
+    check(equal(resolvePose(probe,nullptr,custom,0,&face).weights.at(iris.name),.65f),"inherited range clipped");
     // Distinguish a shared direction from averaging eye weights and driving each eye.
     InputPose input; input.mode="auto"; input.face=true; input.available.set();
     InputPose original=input;
@@ -594,15 +634,24 @@ void upwardGazeTest() {
                 const bool isLeft=std::string_view(key)=="Iris_up_L";
                 check(equal(*v,isLeft ? left : right), "left and right gaze swapped");
             }
+            iris.name=key;iris.value=.3f;
+            auto actual=[&](const Control& config){
+                return resolvePose(input,&row,config,0,&face).weights.at(iris.name);
+            };
+            check(equal(actual({}),.3f+.12f*(*v)/.42f),"authored gaze formula");
+            Control linear;linear.signals.push_back({EyePitchPosL,0,45,iris.name});
+            float limit=equal(*v,left)?1.f:equal(*v,(left+right)/2)?.71f:.42f;
+            check(equal(actual(linear),.3f+(limit-.3f)*(*v)/limit),"single eye linear override");
+            row.manual[key]=0.f;check(actual({})==0.f,"manual zero gaze");
             row.manual[key]=1.f;
-            check(resolvePose(input,&row,Control{}).weights.at(key)==1.f, "manual gaze clipped");
+            check(actual({})==1.f, "manual gaze clipped");
             row.manual.erase(key);
             changed=true;
         }
         profiles+=changed;
     }
     check(profiles==16 && shared==1 && averaged==12 && single==8, "upward gaze mappings");
-    std::cout << "PASS automatic upward gaze, 16 profiles, 21 mappings and manual range\n";
+    std::cout << "PASS upward gaze plus authored rest, 16 profiles, 21 mappings, custom and manual ranges\n";
 }
 
 void profileTest(const fs::path& out) {

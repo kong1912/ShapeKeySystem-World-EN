@@ -2,17 +2,32 @@
 #include "角色方案.hpp"
 
 namespace sks::expression {
-// Automatic signals are in the old unit response space, not a fraction of
-// Blender's slider maximum. Only move the authored rest, never last frame.
-inline float compose(const Key& key,float signal,float opposite){
+// The default upward signal has already been curved. Its endpoint is also
+// the endpoint of the authored blend. Explicit control.txt ranges stay linear.
+inline float automaticLimit(int ch,const Control& control){
+    if(ch<catalog::ruleBase&&!upwardChannel(ch))return 1.f;
+    FaceValues up{};
+    up[GazeUp]=up[EyePitchPosL]=up[EyePitchPosR]=gazeLimit;
+    for(const auto& b:control.signals)if(upwardChannel(b.channel))up[b.channel]=1.f;
+    if(ch<catalog::ruleBase)return up[ch];
+    // Only upward bindings respond to this probe. Use the same formula for
+    // independent eyes and averages, including a custom range on just one eye.
+    const auto& rule=catalog::rules[ch-catalog::ruleBase];
+    const float limit=catalog::formulaValue(rule.formula,up);
+    return limit>0?limit:1.f;
+}
+
+// Only move the authored rest, never last frame. A rest beyond the automatic
+// endpoint must neither snap down nor receive additional upward travel.
+inline float compose(const Key& key,float signal,float opposite,float limit){
     const float base=initialWeight(key);
     if(base==0||key.value==0)return std::clamp(signal,key.low,key.high);
     const float neutral=std::clamp(0.f,key.low,key.high);
-    const float end=std::clamp(1.f,key.low,key.high);
+    const float end=std::clamp(limit,key.low,key.high);
     const float rest=base>neutral?std::lerp(base,neutral,std::clamp(opposite,0.f,1.f)):base;
     // A narrow positive slider still saturates at its old threshold. A
     // negative-only key can open toward its upper endpoint without a jump.
-    const float range=key.high>0?std::min(1.f,key.high):1.f;
+    const float range=key.high>0?std::min(limit,key.high):limit;
     return std::lerp(rest,std::max(base,end),std::clamp(signal,0.f,range)/range);
 }
 

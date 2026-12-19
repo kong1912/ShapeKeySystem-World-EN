@@ -169,11 +169,16 @@ struct NeutralAxis {
 inline float faceWeight(float raw,float zero,float full){
     return std::clamp((raw-zero)/(full-zero),0.f,1.f);
 }
+// Round .20 + .22 once so a Blender rest of .42 stays exactly still.
+inline constexpr float gazeLimit=.42f;
+inline constexpr bool upwardChannel(int channel){
+    return channel==GazeUp||channel==EyePitchPosL||channel==EyePitchPosR;
+}
 // Apply the upward gaze curve once, before clipping, per-eye mixing and fade.
 // Explicit control.txt ranges keep their original linear response.
 inline float defaultSignalWeight(int channel,float raw){
     const auto& spec=signalSpecs[channel];
-    if(channel==GazeUp||channel==EyePitchPosL||channel==EyePitchPosR){
+    if(upwardChannel(channel)){
         // Preserve small glances through 3.56°. Keep 13° and 23° distinguishable.
         constexpr float knee=.20f,room=.22f;
         const float excess=(raw-spec.zero)/(spec.full-spec.zero)-knee;

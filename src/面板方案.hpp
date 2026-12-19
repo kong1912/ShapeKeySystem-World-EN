@@ -232,7 +232,7 @@ inline RowPose resolvePose(const InputPose& input,const RowSettings* edit,const 
                     continue;
                 }
                 if(!opposing)opposing.emplace(input.signals,input.available);
-                it->second=expression::compose(k,it->second,opposing->amount(ch));
+                it->second=expression::compose(k,it->second,opposing->amount(ch),expression::automaticLimit(ch,control));
             }
         }
     }
