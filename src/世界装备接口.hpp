@@ -21,6 +21,8 @@ template<class T> T field(uintptr_t base, size_t offset) {
 struct Equipped {uintptr_t actor{},part{},backing{};bool empty=false;char path[256]{}; uintptr_t model{}; ID3D12Resource* resource{}; uint64_t va{}; unsigned size{};ActorRef owner{};
     uintptr_t rows{},indices{},controller{},work{};bool loading{};
     npc::Attachment attachment{};
+    uintptr_t placeholder{},placeholderModel{},mountRig{},mountType{};
+    unsigned mountCount{};
     const char* rendered()const{return attachment.part?attachment.render.data():path;}
     bool masked()const{return attachment.part&&std::strcmp(path,rendered())!=0;}
 };
@@ -60,12 +62,48 @@ inline uintptr_t playerFace(uintptr_t actor){
     if(!name||(_strnicmp(name+1,"f_face",6)&&_strnicmp(name+1,"m_face",6)))return 0;
     return face;
 }
+// HelmFace leaves a placeholder in slot 0, but the actual draw owner
+// is the face unit. Only accept an unambiguous pair on the same controller.
+// Disk decoding and all GPU checks still run on the worker, never here.
+inline bool faceHelmPair(Equipped& out,uintptr_t& part,uintptr_t& model){
+    const char* placeholder=reinterpret_cast<const char*>(model+12);
+    if(_strnicmp(placeholder,"pl\\HelmFace\\empty_helm",sizeof("pl\\HelmFace\\empty_helm")))return false;
+    auto ctrl=field<uintptr_t>(out.actor,0x126c8);
+    if(!ctrl||field<uintptr_t>(ctrl,0x60)!=out.actor||field<uintptr_t>(ctrl,0x70)!=part)return false;
+    auto face=field<uintptr_t>(ctrl,0x70+7*0x80);
+    if(!face||face==part)return false;
+    // Steam 421810 uFacialModel / uPlFace, same owner field as HunterFace.
+    auto type=field<uintptr_t>(face,0)-reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    if(type!=npc::genericFace&&type!=npc::storyFace)return false;
+    if(field<uintptr_t>(face,npc::faceOwnerOffset(type))!=out.actor||!(field<unsigned char>(face,12)&14)||
+       !field<uintptr_t>(face,0x4a8))return false;
+    auto actual=field<uintptr_t>(face,0x2a0);
+    if(!actual||actual==model)return false;
+    const auto count=field<unsigned>(face,0x4a0);
+    const auto skeleton=field<uintptr_t>(actual,0xa8);
+    if(!count||count>1024||!skeleton||count!=field<unsigned>(actual,0xb0))return false;
+    auto path=reinterpret_cast<const char*>(actual+12);
+    if(strnlen_s(path,sizeof out.path)>=sizeof out.path||!armorPath(path,0))return false;
+    const char* folder=strstr(path,"\\helm\\mod\\");
+    const char* name=folder+sizeof("\\helm\\mod\\")-1;
+    if(folder==path+11||strchr(name,'\\')||strchr(path,'/')||strchr(path,':')||strstr(path,"..")||
+       _strnicmp(name,path[3]=='f'||path[3]=='F'?"f_helm":"m_helm",6)||!name[6])return false;
+    // Check both ends of the pair again after reading the rig. A pose
+    // buffer can rotate without a costume change, so never pin its address.
+    if(field<uintptr_t>(out.actor,0x126c8)!=ctrl||field<uintptr_t>(ctrl,0x70)!=part||
+       field<uintptr_t>(ctrl,0x70+7*0x80)!=face||field<uintptr_t>(part,0x2a0)!=model||
+       field<uintptr_t>(face,0x2a0)!=actual)return false;
+    out.placeholder=part;out.placeholderModel=model;
+    out.mountRig=skeleton;out.mountType=type;out.mountCount=count;
+    part=out.part=face;model=actual;
+    return true;
+}
 inline bool equipped(const ActorRef& owner,unsigned slot, Equipped& out,const npc::Attachment* wear=nullptr) {
     __try {
         auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
         if(slot>=5||!presentActor(owner))return false;
         auto actor=owner.actor;
-        out.owner=owner;out.actor=actor;
+        out.owner=owner;out.actor=actor;out.placeholder=out.placeholderModel=out.mountRig=out.mountType=0;out.mountCount=0;
         // 421810 hunter work is part of World, independent of World Makeover.
         // Never require its cosmetic IDs. They can arrive minutes after the
         // actual attachment. Positive loading evidence invalidates the route.
@@ -96,6 +134,7 @@ inline bool equipped(const ActorRef& owner,unsigned slot, Equipped& out,const np
         auto res=part?field<uintptr_t>(part,0x2a0):0;
         if(!res){out.empty=!part;return false;}
         if(owner.nonPlayer()&&res!=wear->model)return false;
+        if(slot==0&&!owner.nonPlayer()&&!viaArmor)faceHelmPair(out,part,res);
         auto path=owner.nonPlayer()?wear->logical.data():reinterpret_cast<const char*>(res+12);
         auto n=strnlen_s(path,sizeof out.path);
         if(!n||n==sizeof out.path)return false;
@@ -115,7 +154,9 @@ inline bool equipped(const ActorRef& owner,unsigned slot, Equipped& out,const np
     } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 inline bool sameResource(const Equipped& a,const Equipped& b){
-    return a.owner==b.owner&&a.actor==b.actor&&a.part==b.part&&a.model==b.model&&a.backing==b.backing&&
+    return a.placeholder==b.placeholder&&a.placeholderModel==b.placeholderModel&&
+           a.mountRig==b.mountRig&&a.mountCount==b.mountCount&&a.mountType==b.mountType&&
+           a.owner==b.owner&&a.actor==b.actor&&a.part==b.part&&a.model==b.model&&a.backing==b.backing&&
            a.controller==b.controller&&a.work==b.work&&a.rows==b.rows&&a.indices==b.indices&&a.resource==b.resource&&a.size==b.size&&a.va==b.va&&!strcmp(a.path,b.path)&&a.attachment==b.attachment;
 }
 inline bool stillEquipped(unsigned slot,const Equipped& e){

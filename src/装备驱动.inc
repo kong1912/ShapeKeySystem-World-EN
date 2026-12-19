@@ -291,7 +291,6 @@ struct Runtime : Driver {
     void refresh(unsigned index,uint64_t now){refresh(*this,index,now);}
     void refresh(Driver& actor,unsigned index,uint64_t now){
         const auto& subject=actor.subject;auto& parts=actor.parts;
-        const bool isolate=actor.isolate[index];
         auto& slot=parts[index];auto& old=slot.active;Equipped e{};
         if(!equipped(subject,index,e,actor.costume?&actor.costume->wear[index]:nullptr)){
             slot.loading=e.loading;
@@ -301,6 +300,8 @@ struct Runtime : Driver {
             }
             return;
         }
+        // Never deform the shared face resource in place, even for a solo hunter.
+        const bool isolate=actor.isolate[index]||e.placeholder!=0;
         slot.loading=false;slot.absent=false;slot.visibility.seen();
         if(!sameResource(e,slot.attempt)){
             slot.waiting.reset();slot.retry.clear();slot.attempt=e;
@@ -428,6 +429,9 @@ struct Runtime : Driver {
         }
         check(valid(index,candidate),"candidate expired");
         if(!candidate.isolated&&candidate.vb)candidate.poseTag=PoseTag::mount(candidate.vb.Get());
+        if(e.placeholder&&candidate.model)
+            log(std::string("face-mounted helmet slot=0 source=7 ")+e.path+" rows="+std::to_string(candidate.rows.size())+
+                " bones="+std::to_string(e.mountCount)+" face="+(e.mountType==npc::storyFace?"uPlFace":"uFacialModel"));
         if(slot.retry.failures)log("slot "+std::to_string(index)+" recovered");
         if(old.vb!=candidate.vb&&old.vb!=candidate.source)remember(old);
         old=std::move(candidate);++slot.epoch;slot.ready=true;slot.retry.clear();slot.lastAudit=0;
