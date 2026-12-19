@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #define NOMINMAX
 #include "版本.hpp"
 #include "世界装备接口.hpp"
