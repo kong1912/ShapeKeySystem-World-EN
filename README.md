@@ -2,15 +2,15 @@
 
 让外观 MOD 自带的形态键跟随猎人的表情。角色眨眼、说话、转动视线时，插件会把游戏里的面部动作映射到模型上。你也可以单独调一个键，打开表情镜，从正面看效果。
 
-**正式版 1.0.6**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.6/ShapeKeySystem-World-v1.0.6.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
+**正式版 1.0.7**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.7/ShapeKeySystem-World-v1.0.7.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
 
-**1.0.6 支持在基础捏脸上叠加自动表情。** 角色做完表情后，会回到外观作者在 Blender 里设置的样子。默认抬眼会根据瞳孔的初始位置调整上移幅度。
+**1.0.7 改善了不同眼型的眨眼表现。** 眼睛闭不紧或平时总像眯着眼时，先试自动校正。还可以按角色方案调节眨眼幅度，查看左右眼最近一秒的闭合峰值。使用 MHWI-HelmFace 的外观也能识别转到脸槽的带键头盔。
 
 从「捏脸」选择角色、搜索中文键名并试调，再到「键组」组合多个键。还可以设置条件规则、编辑动画、配置驱动、接入面捕和管理预设。详见[面板与预设示例](sdk/组合编辑.md)和[插件接入说明](sdk/接入说明.md)。
 
 适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader 和 DirectX 12。
 
-> **需要配套的外观 MOD。** 1.0.6 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
+> **需要配套的外观 MOD。** 1.0.7 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
 
 <p align="center">
   <img src="docs/images/panel.png" width="69%" alt="形态键面板中选中眼部和左眼闭合键">
@@ -24,7 +24,7 @@
 ### 1. 安装和打开
 
 1. 安装适用于当前游戏版本的 Stracker's Loader 及其前置，在游戏选项中开启 DX12。
-2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.0.6.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
+2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.0.7.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
 3. 按外观作者的说明安装带形态键的 MOD。在游戏里穿上对应外观，选档预览或进入据点后观察表情。使用内置方案时通常无需打开面板或保存设置。
 
 | 安装情况 | 打开面板 |
@@ -36,7 +36,7 @@ Hub 为可选项。接入后只由平台管理开关，形态键插件不会额�
 
 ### 2. 看一次眨眼
 
-开发版会按原生猎人眼型自动换算眼睑位置。可以先用默认的 100% 观察自然眨眼，再按需要调整[眨眼幅度](发布/使用说明.md#眨眼幅度)。
+插件会按原生猎人的眼型自动校正眼睑动作。可以先用默认的 100% 观察自然眨眼，再按需要调整[眨眼幅度](发布/使用说明.md#眨眼幅度)。
 
 - 核对「当前装备」显示的套装、网格和编号。方案不合适时，点「自动识别角色」或手动选择角色方案。
 - 点「打开表情镜」，选择「面部」。左键拖动旋转，右键拖动平移，滚轮缩放，双击复位。也可以看半身、全身，或点右上角的上箭头只保留镜面。
@@ -85,6 +85,8 @@ Hub 为可选项。接入后只由平台管理开关，形态键插件不会额�
 - 外观和插件可分别更新。建议在自己的 MOD 说明里注明适用的套装、必需部位、推荐方案和插件[正式发布页](https://github.com/moon135246/ShapeKeySystem-World/releases/latest)，避免覆盖玩家已有的个人设置。
 
 ## 更新日志
+
+**1.0.7 · 2026-12-20**　自动校正猎人眼型，新增眨眼幅度和左右眼峰值显示，兼容转到脸槽的带键头盔。
 
 **1.0.6 · 2026-12-19**　自动表情保留模型的基础捏脸，抬眼幅度计入已有的上视权重，面板与表情镜同步显示实际键值。
 
