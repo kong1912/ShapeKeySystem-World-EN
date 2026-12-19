@@ -183,7 +183,7 @@ struct Runtime : Driver {
                     layout.push_back({i,m.ordinal,m.count,m.stride,r.basisCRC,m.normalMode!=0});
                     shapes.push_back({r.points,slot.epoch,audited[i]==&r?r.serial:0,r.shading});
                     auto it=profile.rows.find({p.id.path,m.ordinal});
-                    if(it!=profile.rows.end()&&(!it->second.manual.empty()||it->second.time))manual=true;
+                    if(it!=profile.rows.end()&&(!it->second.manual.empty()||!it->second.following.empty()||it->second.time))manual=true;
                     if(!metered.all()&&m.relative){
                         if(r.meterRevision!=revision){
                             r.meters=expressionMeters(m,it==profile.rows.end()?nullptr:&it->second,config);

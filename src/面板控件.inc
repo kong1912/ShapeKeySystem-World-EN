@@ -237,17 +237,19 @@ bool drawItem(const DRAWITEMSTRUCT& d){
     int channel=rowBinding(&row,k.name);
     if(channel==-2)channel=baseBinding(k.name);
     auto settings=settingsFor(&row);
-    bool manual=hasManual(*row.mesh,k,settings);
+    bool manual=ix.master()?current->masters.contains(ix.group->id):hasManual(*row.mesh,k,settings);
+    const bool pin=ix.child&&pinned(row,k);
+    const bool mixed=ix.master()&&mixedSources(*ix.group);
     COLORREF marker=manual?tone.brass:channel>=0?tone.jade:tone.soft;
     if(chosen&&light)marker=tone.field;
     line(dc,r.left,r.bottom-1,r.right,r.bottom-1,tone.rule);
     if(chosen&&!light){RECT bar=r;bar.right=bar.left+px(2);fill(dc,bar,tone.brass);}
     if(chosen){RECT mark=r;mark.left+=px(5);type(dc,mark,L"◆",smallFont,light?tone.field:tone.brass);}
     auto target=r;target.left+=px(17);target.right-=px(56);
-    auto name=title.display(titleMode);if(outfit->rows.size()>1)name+=L"   ["+rowLabel(row)+L"]";
+    auto name=entryText(ix);
     type(dc,target,name,keyFont,chosen?(light?tone.field:tone.brass):tone.ink);
     target=r;target.left=target.right-px(62);target.right-=px(chosen&&light?14:8);
-    type(dc,target,manual?L"✎ 手动":channel>=0?L"∞ 绑定":k.mute?L"− 静音":L"",smallFont,marker,DT_RIGHT);
+    type(dc,target,pin?L"独立":ix.child&&manual?L"跟随":manual?L"✎ 手动":mixed?L"混合":channel>=0?L"∞ 绑定":k.mute?L"− 静音":L"",smallFont,marker,DT_RIGHT);
     if(focus&&GetFocus()==d.hwndItem)focusBorder(dc,r);
     return true;
 }

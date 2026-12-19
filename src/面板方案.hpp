@@ -1,6 +1,8 @@
 #pragma once
 #include "自动表情权重.hpp"
 #include "装备名称.hpp"
+#include "同名形态键.hpp"
+#include "键名库.hpp"
 #include "联机状态.hpp"
 #include <iomanip>
 #include <deque>
@@ -17,8 +19,10 @@ struct RowSettings {
     std::string character,signature;bool reviewed=false;
     std::optional<MotionCue> tongueCue;
     Weights manual;
+    Weights following; // Resolved master values, never serialized as per-mesh pins.
     std::map<std::string,int> bindings; // -1 explicitly disables the inherited automatic signal.
     std::optional<float> time;
+    void releaseManual(){manual.clear();following.clear();time.reset();}
     std::set<std::string> suppressed; // Derived from this outfit only. Never serialized.
 };
 inline constexpr int blinkMin=50,blinkMax=450;
@@ -34,6 +38,7 @@ inline float blinkResponse(float v,int percent){
 struct Profile {
     std::string mode; // empty follows control.txt
     std::map<RowId,RowSettings> rows;
+    std::map<linked::Id,float> masters;
     std::map<std::string,int> blink;
     std::string blinkScope; // Resolved per outfit, not serialized.
     int blinkPercent()const{
@@ -56,13 +61,18 @@ inline Profile readProfile(const std::filesystem::path& path){
     std::ifstream f(path,std::ios::binary);std::string line;
     check(bool(std::getline(f,line)),"empty profile");
     if(!line.empty()&&line.back()=='\r')line.pop_back();
-    check(line=="WorldShapeKeys 1"||line=="WorldShapeKeys 2"||line=="WorldShapeKeys 3","invalid profile header");
+    check(line=="WorldShapeKeys 1"||line=="WorldShapeKeys 2"||line=="WorldShapeKeys 3"||line=="WorldShapeKeys 4","invalid profile header");
     RowSettings* row=nullptr;
     std::string cmd;
     while(f>>cmd){
         auto& s=f;std::string name;
         if(cmd=="mode"){
             check(bool(s>>std::quoted(result.mode))&&panelMode(result.mode),"invalid profile mode");
+        }else if(cmd=="linked"){
+            std::string scope;float v{};
+            check(line=="WorldShapeKeys 4"&&bool(s>>std::quoted(scope)>>std::quoted(name)>>v)&&
+                  !scope.empty()&&scope.size()<256&&!name.empty()&&name.size()<64&&std::isfinite(v),"invalid linked weight");
+            result.masters[{scope,name}]=v;
         }else if(cmd=="blink"){
             int v{};check(bool(s>>std::quoted(name)>>v),"invalid blink setting");
             result.setBlink(name,v);
@@ -101,7 +111,9 @@ inline void saveProfile(const Profile& profile,const std::filesystem::path& path
     auto temp=path;temp+=L".tmp";
     std::ofstream f(temp,std::ios::binary|std::ios::trunc);
     check(bool(f),"open profile failed");f<<std::setprecision(std::numeric_limits<float>::max_digits10);
-    f<<"WorldShapeKeys "<<(profile.blink.empty()?2:3)<<"\nmode "<<std::quoted(profile.mode)<<"\n";
+    f<<"WorldShapeKeys "<<(!profile.masters.empty()?4:profile.blink.empty()?2:3)<<"\nmode "<<std::quoted(profile.mode)<<"\n";
+    for(auto& [id,v]:profile.masters)
+        f<<"linked "<<std::quoted(id.first)<<" "<<std::quoted(id.second)<<" "<<v<<"\n";
     for(auto& [scope,v]:profile.blink)f<<"blink "<<std::quoted(scope)<<" "<<v<<"\n";
     for(const auto& [id,row]:profile.rows){
         if(row.manual.empty()&&row.bindings.empty()&&row.character.empty()&&!row.time&&!row.tongueCue)continue;
@@ -128,7 +140,7 @@ struct InputPose {
     FaceValues signals{};FaceMask available{};bool face{};
     std::array<float,2> blinkPeaks{};
     unsigned motion=UINT_MAX;float frame{};
-    RowId previewRow{};float preview=0;
+    RowId previewRow{};float preview=0;std::set<RowId> previewRows;
 };
 // Local UI only. Keep a trailing second of maxima at worker frequency rather
 // than sampling at the panel timer. Never feed these values into a pose.
@@ -154,7 +166,7 @@ struct BlinkMeter {
 };
 inline float tongueWeight(const InputPose& input,const RowSettings* edit,const RowId& row){
     if(input.mode!="auto"||!edit)return 0;
-    float v=input.preview>0&&input.previewRow==row?input.preview:0;
+    float v=input.preview>0&&(input.previewRow==row||input.previewRows.contains(row))?input.preview:0;
     if(edit->tongueCue&&edit->tongueCue->motion==input.motion){
         float t=std::clamp(1.f-std::abs(input.frame-edit->tongueCue->frame)/10.f,0.f,1.f);
         v=std::max(v,t*t*(3-2*t));
@@ -285,6 +297,7 @@ inline RowPose resolvePose(const InputPose& input,const RowSettings* edit,const 
             }
         }
     }
+    if(edit)for(const auto& [key,value]:edit->following){out.weights[key]=value;out.enabled.insert(key);}
     if(edit)for(const auto& [key,value]:edit->manual){out.weights[key]=value;out.enabled.insert(key);}
     return out;
 }
@@ -302,6 +315,7 @@ struct EquippedRow {
 };
 inline std::string meshSignature(const Mesh& m);
 struct Outfit {
+    linked::Index channels;
     std::array<SlotView,5> slots{};
     std::vector<EquippedRow> rows;
     catalog::Matches combined;
@@ -323,7 +337,11 @@ struct Outfit {
                 if(!armor.id.empty())label+="  ·  "+armor.id;
                 rows.push_back({part,{slot.path,m.ordinal},&m,catalog::matchMesh(m),meshName,label,meshSignature(m)});
                 keyCount+=m.keys.size()-1;
-                if(m.relative)for(size_t i=1;i<m.keys.size();++i)names.push_back(m.keys[i].name);
+                for(size_t i=1;i<m.keys.size();++i){
+                    const auto& k=m.keys[i];
+                    if(m.relative)names.push_back(k.name);
+                    channels.add({rows.size()-1,i},slot.path,k.name,k.low,k.high,m.relative&&labels::header(k.name).empty());
+                }
             }
         }
         combined=rows.size()==1?rows.front().matches:catalog::matchNames(names);
@@ -367,7 +385,7 @@ struct PanelData {
     std::shared_ptr<const Control> control=std::make_shared<Control>();
     std::wstring health=L"等待驱动";
     uint64_t revision=0,reloadRequest=0;
-    uint64_t neutralRequest=0,previewStart=0;RowId previewRow{};
+    uint64_t neutralRequest=0,previewStart=0;RowId previewRow{};std::set<RowId> previewRows;
     uint64_t localId{},localRevision{};
     InputPose live;std::filesystem::path file;bool dirty=false,loadFailed=false;
     std::shared_ptr<const Profile> effective=profile,saved=profile;
@@ -401,7 +419,7 @@ inline bool commitSave(PanelData& data,const SaveSnapshot& s){
     data.profile=s.profile;data.dirty=false;data.loadFailed=false;return true;
 }
 inline bool hasManual(const Mesh& m,const Key& k,const RowSettings* r){
-    return r&&(m.relative?r->manual.contains(k.name):r->time.has_value());
+    return r&&(m.relative?(r->manual.contains(k.name)||r->following.contains(k.name)):r->time.has_value());
 }
 void startPanel(PanelData& data);
 }

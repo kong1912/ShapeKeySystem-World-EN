@@ -108,7 +108,7 @@ struct Snapshot {
     FaceValues values{};FaceMask available{};
     bool paused=false,dirty=true,needsHealth=false,needsMotion=false,active=false,tie=false;
     std::vector<S> models;
-    U separators{},times{};
+    U separators{},times{},duplicates{};
     // Immutable for this target. A different input capability rotates the handle.
     bool noFaceInput{},equipment{};
     int readyStatus()const{
@@ -134,6 +134,7 @@ struct Snapshot {
         if(!m.relative)push("@time",m.keys.front().frame,m.keys.back().frame,m.time,WSK_ABSOLUTE);
         else for(size_t i=1;i<m.keys.size();i++){
             auto& k=m.keys[i];push(k.name,k.low,k.high,initialWeight(k),k.mute?WSK_MUTED:0);
+            if(!(keys.back().flags&WSK_SEPARATOR)&&linked::noDelta(m,i))keys.back().flags|=WSK_NO_DELTA;
         }
         row.end=U(keys.size());rows.push_back(row);
         if((actor.kind==WSK_NPC||actor.kind==WSK_CINEMATIC)&&attachment&&model&&part<5&&hasEquipment(m))
@@ -160,9 +161,12 @@ struct Snapshot {
     void initialize(const Library& lib,bool missingFace=false){
         noFaceInput=missingFace&&(actor.kind==WSK_NPC||actor.kind==WSK_CINEMATIC);
         actor.keyCount=U(keys.size());blends.resize(keys.size());
+        std::set<linked::Id> unique;
+        duplicates=0;
         std::map<std::pair<S,S>,U> counts;
         for(auto& r:rows)if(r.end>r.first){auto& k=keys[r.first];++counts[{k.path,k.signature}];}
         for(auto& k:keys){
+            if(!(k.flags&(WSK_SEPARATOR|WSK_ABSOLUTE))&&!unique.emplace(linked::id(k.path,k.name)).second)++duplicates;
             if(counts[{k.path,k.signature}]>1)k.flags|=WSK_AMBIGUOUS;
             if(k.flags&(WSK_SEPARATOR|WSK_AMBIGUOUS))k.flags&=~WSK_EQUIPMENT;
             if(k.flags&WSK_EQUIPMENT)equipment=true;
@@ -194,10 +198,12 @@ struct Snapshot {
         for(auto& b:blends){b.channel=nullptr;b.token=UINT64_MAX;}
         loaded=p;nextSample=0;
         std::unordered_map<S,std::vector<U>> index;
+        std::map<linked::Id,std::vector<U>> linkedIndex;
         for(auto& k:keys){
             k.alias[0]=k.note[0]=k.category[0]=0;
             if(!p)continue;
             index[k.name].push_back(k.id);
+            if(!(k.flags&(WSK_ABSOLUTE|WSK_SEPARATOR)))linkedIndex[linked::id(k.path,k.name)].push_back(k.id);
             if(auto i=p->labels.find(k.name);i!=p->labels.end()){
                 put(k.alias,i->second.alias);put(k.note,i->second.note);put(k.category,i->second.category);
             }
@@ -213,14 +219,13 @@ struct Snapshot {
             for(auto& test:o.when)need(test.input);
             for(auto& c:o.keys){
                 need(c.signal);U hits=0;
-                for(auto id:index[c.key]){
+                auto& candidates=linkedChannel(c)?linkedIndex[{linked::scope(c.path),c.key}]:index[c.key];
+                for(auto id:candidates){
                     if(++total>131072){++r.missing;break;}
                     auto& k=keys[id-1];
-                    if((c.part>=0&&c.part!=int(k.part))||(c.path!="*"&&c.path!=k.path))continue;
-                    if(c.signature!="*"&&(c.signature!=k.signature||(k.flags&WSK_AMBIGUOUS)))continue;
-                    if(c.signature!="*"&&(c.path=="*"||c.part<0))continue;
+                    if(!linkedChannel(c)&&!matchesChannel(c,k))continue;
                     if(blocked(k)){++r.blocked; ++hits; continue;}
-                    int specificity=1+(c.part>=0)+2*(c.path!="*")+4*(c.signature!="*");
+                    int specificity=linkedChannel(c)?2:1+(c.part>=0)+2*(c.path!="*")+4*(c.signature!="*");
                     auto& item=matches[id];
                     if(specificity>=item.first)item={specificity,&c};
                     ++hits;
@@ -370,7 +375,7 @@ struct Snapshot {
                 if(!time)if(auto it=pose.weights.find(k.name);it!=pose.weights.end()&&
                     (!(k.flags&WSK_MUTED)||pose.enabled.contains(k.name)))base=std::clamp(it->second,k.low,k.high);
                 k.flags&=~WSK_MANUAL;
-                if(edit&&(time?edit->time.has_value():edit->manual.contains(k.name)))k.flags|=WSK_MANUAL;
+                if(edit&&(time?edit->time.has_value():(edit->manual.contains(k.name)||edit->following.contains(k.name))))k.flags|=WSK_MANUAL;
                 auto it=plan.find(k.id);Target* aim=it==plan.end()?nullptr:&it->second;
                 if(aim&&aim->channel&&aim->channel->signal=="base")aim->value=base*aim->channel->amount+aim->channel->bias;
                 if(aim&&aim->channel&&aim->channel->signal=="blink")aim->value=std::max(base,aim->value);

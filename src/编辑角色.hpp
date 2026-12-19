@@ -33,7 +33,7 @@ inline W identity(const WSK_Actor& a){
 struct Choice {
     WSK_Actor actor{};
     std::vector<S> models;
-    uint32_t separators{},times{};
+    uint32_t separators{},times{},duplicates{};
     W name,outfit,details,count;
     W hint()const{
         W result=name;
@@ -48,6 +48,7 @@ struct Choice {
     void describe(){
         name=identity(actor);
         auto keys=actor.keyCount>=separators+times?actor.keyCount-separators-times:0;
+        if(duplicates<=keys)keys-=duplicates;
         count=keys||!times?std::to_wstring(keys)+L" 个键":std::to_wstring(times)+L" 条时间轴";
         // Only mounted parts with keys are known. Never infer an entire outfit
         // from the selected hunter, an NPC's base body, or a replacement rule.

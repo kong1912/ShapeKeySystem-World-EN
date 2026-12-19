@@ -63,9 +63,20 @@ inline bool upgradeLegacy(RowSettings& r,const catalog::Matches& matches){
     for(auto& [name,slot]:matches[0].keys)r.bindings.try_emplace(name,catalog::source(slot));
     r.reviewed=true;r.character="shinano";return true;
 }
-inline Profile outfitDefaults(const Profile& saved,const Outfit& outfit,const Control& control){
+inline Profile outfitDefaults(const Profile& saved,const Outfit& outfit,const Control& control,bool local=true){
     Profile effective=saved;
+    if(!local)effective.masters.clear();
     alignRows(effective,outfit);
+    for(auto& [_,r]:effective.rows){if(local)r.following.clear();else r.releaseManual();}
+    for(const auto& [id,value]:effective.masters){
+        auto found=outfit.channels.byName.find(id);
+        if(found==outfit.channels.byName.end())continue;
+        for(auto [i,j]:outfit.channels.groups[found->second].members){
+            const auto& row=outfit.rows[i];const auto& k=row.mesh->keys[j];
+            auto& r=effective.rows[row.id];
+            if(!r.manual.contains(k.name))r.following[k.name]=std::clamp(value,k.low,k.high);
+        }
+    }
     for(auto& row:outfit.rows){
         auto i=effective.rows.find(row.id);
         if(i!=effective.rows.end()){

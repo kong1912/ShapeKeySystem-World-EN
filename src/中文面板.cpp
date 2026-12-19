@@ -57,7 +57,14 @@ RECT diagnosticRect(int x,int y,int width,int height){
     return logical(mapX(x),diagnosticTop()+y-549,mapX(x+width)-mapX(x),height);
 }
 int character=-1;
-struct KeyIndex {size_t row,key;bool section=false;};
+struct KeyIndex {
+    size_t row,key;
+    bool section=false;
+    const linked::Group* group=nullptr;
+    bool child=false;
+    bool master()const{return group&&!child;}
+};
+std::set<linked::Id> opened;
 std::vector<std::vector<labels::Title>> titles;
 labels::Tooltip keyTip;
 std::weak_ptr<const Outfit> titleOutfit;
@@ -123,6 +130,33 @@ const RowSettings* settingsFor(const EquippedRow* row){
     auto it=current->rows.find(row->id);return it==current->rows.end()?nullptr:&it->second;
 }
 const RowSettings* edited(){return settingsFor(selectedRow());}
+bool master(){auto s=selection();return s&&s->master();}
+template<class Fn> void forSelection(Fn fn){
+    auto s=selection();if(!s)return;
+    auto visit=[&](size_t i,size_t j){
+        auto& r=outfit->rows[i];fn(r,r.mesh->keys[j]);
+    };
+    if(s->master())for(auto [i,j]:s->group->members)visit(i,j);
+    else visit(s->row,s->key);
+}
+std::wstring rowLabel(const EquippedRow&);
+std::wstring entryText(const KeyIndex& ix){
+    const auto& row=outfit->rows[ix.row];const auto& k=row.mesh->keys[ix.key];
+    if(ix.master())return std::wstring(opened.contains(ix.group->id)?L"▼  ":L"▶  ")+titleAt(ix).display(titleMode)+
+        L"  ×"+std::to_wstring(ix.group->members.size())+L"   ·  "+wide(armorLabel(row.id.first).name);
+    if(ix.child)return L"     └  "+rowLabel(row)+(linked::noDelta(*row.mesh,ix.key)?L"  ·  无位移":L"")+L"  ·  "+wide(k.name);
+    auto line=titleAt(ix).display(titleMode);
+    if(outfit->rows.size()>1)line+=L"   ["+rowLabel(row)+L"]";
+    return line;
+}
+bool pinned(const EquippedRow& row,const Key& k){
+    auto r=settingsFor(&row);return r&&r->manual.contains(k.name);
+}
+bool allPinned(const linked::Group& g){
+    return std::all_of(g.members.begin(),g.members.end(),[](auto m){
+        const auto& r=outfit->rows[m.row];return pinned(r,r.mesh->keys[m.key]);
+    });
+}
 const catalog::Rule* reference(const EquippedRow& row,const std::string& name){
     if(character<0)return nullptr;
     const auto& keys=row.matches[character].keys;auto it=keys.find(name);
@@ -153,8 +187,19 @@ int rowBinding(const EquippedRow* target,const std::string& name){
     return -2;
 }
 int binding(const std::string& name){return rowBinding(selectedRow(),name);}
+bool mixedSources(const linked::Group& group){
+    std::optional<int> first;
+    for(auto [i,j]:group.members){
+        auto& row=outfit->rows[i];auto& name=row.mesh->keys[j].name;
+        int b=rowBinding(&row,name);
+        if(b==-2)b=baseBinding(name);
+        if(!first)first=b;
+        else if(*first!=b)return true;
+    }
+    return false;
+}
 bool eligible(const EquippedRow& row,const Key& k,int category,const std::wstring& term,const labels::Title& title){
-    if(!term.empty()&&labels::searchText(title.search()).find(term)==std::wstring::npos)return false;
+    if(!term.empty()&&labels::searchText(title.search()+L" "+wide(row.equipmentLabel)+L" "+wide(k.name)).find(term)==std::wstring::npos)return false;
     if(!title.divider.empty())return category==0;
     static constexpr std::wstring_view groups[]={L"表情",L"脸型",L"身体",L"服装",L"头发",L"饰品",L"其他",L"ARKit",L"MMD"};
     if(category==17)return title.zh.empty()&&title.alias.empty();
@@ -193,7 +238,7 @@ std::wstring emptyEquipment(const Outfit* outfit){
 }
 void showKey(bool updateSource){
     const auto* m=mesh();const auto* k=key();const auto* edit=edited();
-    if(updateSource){
+    if(updateSource&&!master()){
         auto row=selectedRow();
         if(!row&&outfit&&outfit->rows.size()==1)row=&outfit->rows.front();
         equipmentCaption=row?wide(row->equipmentLabel):outfit&&!outfit->rows.empty()
@@ -201,44 +246,73 @@ void showKey(bool updateSource){
         caption(Slot,equipmentCaption);
     }
     auto mode=current->mode.empty()?legacy->mode:current->mode;
+    auto ix=selection();
     bool can=m&&k&&outfit->slots[selectedRow()->part].drawable&&(m->relative?k->low<k->high:m->keys.front().frame<m->keys.back().frame);
+    if(master())can=ix->group->low<ix->group->high&&std::any_of(ix->group->members.begin(),ix->group->members.end(),[](auto a){
+        auto& r=outfit->rows[a.row];return outfit->slots[r.part].drawable&&!pinned(r,r.mesh->keys[a.key]);
+    });
     EnableWindow(h(Slider),can);if(h(Source))EnableWindow(h(Source),m&&k&&m->relative);
-    EnableWindow(h(Release),m&&k&&edit&&(m->relative?edit->manual.contains(k->name):edit->time.has_value()));
-    caption(KeyTitle,k?((m->relative?L"":L"求值时间 · ")+titleAt(*selection()).display(titleMode)):L"请选择形态键");
+    EnableWindow(h(Release),master()?current->masters.contains(ix->group->id):
+        m&&k&&edit&&(m->relative?edit->manual.contains(k->name):edit->time.has_value()));
+    if(!master())caption(KeyTitle,k?((m->relative?L"":L"求值时间 · ")+titleAt(*selection()).display(titleMode)):L"请选择形态键");
     if(!k){caption(Value,L"");if(h(Source)){caption(SourceLabel,L"原生信号");select(Source,-1);}return;}
     if(updateSource&&h(Source)){
         SendMessageW(h(Source),CB_DELETESTRING,SignalCount+2,0);
         int b=binding(k->name);
         auto ref=reference(*selectedRow(),k->name);
-        if(b>=catalog::ruleBase|| (ref&&ref->formula>=0)){
+        bool mixed=master()&&mixedSources(*ix->group);
+        if(mixed)add(Source,L"各网格绑定不同 · 展开查看");
+        else if(b>=catalog::ruleBase|| (ref&&ref->formula>=0)){
             const auto& r=b>=catalog::ruleBase?catalog::rules[b-catalog::ruleBase]:*ref;
             add(Source,L"方案公式 · "+wide(r.name));
         }
-        select(Source,m->relative?(b>=catalog::ruleBase?SignalCount+2:b+2):-1);
+        select(Source,m->relative?(mixed||b>=catalog::ruleBase?SignalCount+2:b+2):-1);
     }
     if(h(SourceLabel)){
         const int inherited=baseBinding(k->name);
         caption(SourceLabel,inherited>=0&&binding(k->name)==-2?std::wstring(L"原生信号 · 继承")+signalSpecs[inherited].label:L"原生信号");
     }
-    auto driven=resolvePose(live,edit,*legacy,tongueWeight(live,edit,rowId()),m);
-    float lo=m->relative?k->low:m->keys.front().frame,hi=m->relative?k->high:m->keys.back().frame;
-    float v=driven.time;
-    if(m->relative){
-        v=mode=="off"?0:effectiveWeight(*k,driven.weights,&driven.enabled);
-    }else v=mode=="off"?lo:std::clamp(v,lo,hi);
+    float lo=master()?ix->group->low:m->relative?k->low:m->keys.front().frame;
+    float hi=master()?ix->group->high:m->relative?k->high:m->keys.back().frame;
+    linked::Summary summary;
+    std::vector<std::pair<linked::Member,float>> actual;
+    auto measure=[&](linked::Member a){
+        const auto& row=outfit->rows[a.row];auto target=row.mesh;auto r=settingsFor(&row);
+        auto pose=resolvePose(live,r,*legacy,tongueWeight(live,r,row.id),target);
+        auto v=target->relative?(mode=="off"?0:effectiveWeight(target->keys[a.key],pose.weights,&pose.enabled)):
+            mode=="off"?lo:std::clamp(pose.time,lo,hi);
+        actual.emplace_back(a,v);
+    };
+    if(master())for(auto a:ix->group->members)measure(a);else measure({ix->row,ix->key});
+    bool external=false;
     if(mode!="off"&&localTarget.id&&GetCapture()!=h(Slider)){
-        const auto& row=*selectedRow();const size_t index=selection()->key;
-        auto& db=combo::service();
-        std::lock_guard guard(db.lock);
-        if(auto* a=db.lookup(localTarget))v=a->controlledValue(row,index).value_or(v);
+        auto& db=combo::service();std::lock_guard guard(db.lock);
+        if(auto* a=db.lookup(localTarget))for(auto& [index,v]:actual)
+            if(auto owned=a->controlledValue(outfit->rows[index.row],index.key)){v=*owned;external=true;}
+    }
+    for(auto& [index,v]:actual){
+        auto& row=outfit->rows[index.row];summary.add(v,pinned(row,row.mesh->keys[index.key]));
+    }
+    float v=summary.value;
+    if(master()){
+        auto& g=*ix->group;
+        auto it=current->masters.find(g.id);
+        if(it!=current->masters.end()&&mode!="off"&&!external&&!summary.allPinned())v=it->second;
+        auto info=summary.allPinned()?L"全部独立 · 展开后恢复跟随":summary.mixed?L"各网格不同":L"总值";
+        caption(KeyTitle,titleAt(*ix).display(titleMode)+L"  ·  "+info);
+        auto armor=armorLabel(rowId().first);
+        equipmentCaption=wide(armor.name)+L"  ·  "+std::to_wstring(summary.count)+L" 个网格";
+        if(!armor.id.empty())equipmentCaption+=L"  ·  "+wide(armor.id);
+        if(summary.pins)equipmentCaption+=L"  ·  "+std::to_wstring(summary.pins)+L" 独立";
+        caption(Slot,equipmentCaption);
     }
     int pos=hi>lo?int(std::lround(1000*std::clamp((v-lo)/(hi-lo),0.f,1.f))):0;
     if(GetCapture()!=h(Slider)&&SendMessageW(h(Slider),TBM_GETPOS,0,0)!=pos)
         SendMessageW(h(Slider),TBM_SETPOS,TRUE,pos);
     wchar_t value[48];swprintf_s(value,L"%.3f",v);caption(Value,value);
 }
-struct KeyChoice {RowId row;std::string name;};
-KeyChoice selectedKey(){return key()?KeyChoice{rowId(),key()->name}:KeyChoice{};}
+struct KeyChoice {RowId row;std::string name;bool child=false;};
+KeyChoice selectedKey(){return key()?KeyChoice{rowId(),key()->name,selection()->child}:KeyChoice{};}
 std::wstring rowLabel(const EquippedRow& r){
     return std::wstring(partNames[r.part])+L" · "+wide(r.meshLabel);
 }
@@ -248,32 +322,39 @@ void fillKeys(KeyChoice prefer={}){
     if(shown)SendMessageW(h(Keys),WM_SETREDRAW,FALSE,0);
     SendMessageW(h(Keys),LB_RESETCONTENT,0,0);filtered.clear();
     updateTitles();titleMode=skin::appearance.keyNames();caption(NameMode,labels::formatMode(titleMode));
-    size_t extra=0;
+
     auto term=labels::searchText(label(h(Search)));int category=sel(Category);
     int chosen=-1,preferred=-1,best=-1;
-    if(outfit)for(size_t r=0;r<outfit->rows.size();++r){
-        auto& row=outfit->rows[r];
-        for(size_t i=1;i<row.mesh->keys.size();++i){
-            const auto& k=row.mesh->keys[i];const auto& title=titles[r][i];
-            if(!eligible(row,k,category,term,title))continue;
-            if(!title.section.empty()){
-                filtered.push_back({r,i,true});++extra;
+    size_t matched=0;
+    if(outfit)for(auto& group:outfit->channels.groups){
+        auto hit=std::find_if(group.members.begin(),group.members.end(),[&](auto a){
+            const auto& r=outfit->rows[a.row];
+            return eligible(r,r.mesh->keys[a.key],category,term,titles[a.row][a.key]);
+        });
+        if(hit==group.members.end())continue;
+        ++matched;
+        const bool joined=group.merged()||(!group.id.first.empty()&&current->masters.contains(group.id));
+        auto addItem=[&](linked::Member a,bool child){
+            auto [r,i]=a;const auto& row=outfit->rows[r];const auto& k=row.mesh->keys[i];const auto& title=titles[r][i];
+            if(!child&&!title.section.empty()){
+                filtered.push_back({r,i,true});
                 SendMessageW(h(Keys),LB_ADDSTRING,0,LPARAM(title.section.c_str()));
             }
             int index=int(filtered.size());
-            if(row.id==prefer.row&&k.name==prefer.name)chosen=index;
+            if(row.id==prefer.row&&k.name==prefer.name&&child==prefer.child)chosen=index;
             int score=reference(row,k.name)?row.matches[character].count:0;
-            if(title.divider.empty()&&score>best){best=score;preferred=index;}
-            filtered.push_back({r,i});
-            auto line=title.display(titleMode);if(k.mute)line+=L"   · 静音";
-            if(outfit->rows.size()>1)line+=L"   ["+rowLabel(row)+L"]";
+            if(!child&&title.divider.empty()&&score>best){best=score;preferred=index;}
+            filtered.push_back({r,i,false,joined?&group:nullptr,child});
+            auto line=entryText(filtered.back());
             SendMessageW(h(Keys),LB_ADDSTRING,0,reinterpret_cast<LPARAM>(line.c_str()));
-        }
+        };
+        addItem(group.members.front(),false);
+        if(joined&&opened.contains(group.id))for(auto a:group.members)addItem(a,true);
     }
     SendMessageW(h(Keys),LB_SETCURSEL,chosen>=0?chosen:preferred,0);
     if(shown)SendMessageW(h(Keys),WM_SETREDRAW,TRUE,0);
     InvalidateRect(h(Keys),nullptr,TRUE);
-    caption(Description,std::to_wstring(filtered.size()-extra)+L" / "+std::to_wstring(outfit?outfit->keyCount:0));
+    caption(Description,std::to_wstring(matched)+L" / "+std::to_wstring(outfit?outfit->channels.groups.size():0));
     for(int id=ZoneBrow;id<=ZoneMouth;++id)InvalidateRect(h(id),nullptr,FALSE);
     RECT face=faceRect();InvalidateRect(wnd,&face,FALSE);
     showKey(true);
@@ -293,7 +374,7 @@ void reloadSlots(){
         if(GetCapture()==h(Slider))ReleaseCapture();
         PostMessageW(wnd,WM_APP+8,0,0);
     }
-    auto previous=selectedKey();filtered.clear();outfit=std::move(fresh);
+    auto previous=selectedKey();opened.clear();filtered.clear();outfit=std::move(fresh);
     auto badge=embedded?logical(geometry.keyX(),6,76,26):logical(38,112,61,25);InvalidateRect(wnd,&badge,FALSE);
     refreshCharacters();fillKeys(previous);tell(L"");
 }
@@ -330,18 +411,21 @@ void refreshStatus(){
         }else str=L"已读到 "+std::to_wstring(live.available.count())+L" 路原生信号";
     }
     auto selected=key();
-    bool tongue=selected&&binding(selected->name)==TongueCue;
+    bool mixed=master()&&mixedSources(*selection()->group);
+    if(mixed)str=L"各网格绑定不同，展开后可单独修改";
+    bool tongue=selected&&!mixed&&binding(selected->name)==TongueCue;
     ShowWindow(h(Calibrate),tongue?SW_HIDE:SW_SHOWNA);
     ShowWindow(h(PreviewTongue),tongue?SW_SHOWNA:SW_HIDE);ShowWindow(h(MarkTongue),tongue?SW_SHOWNA:SW_HIDE);
     if(tongue){
         const auto* row=edited();bool marked=row&&row->tongueCue;
         caption(MarkTongue,marked?L"清除动作帧":L"记住动作帧");
         EnableWindow(h(MarkTongue),live.mode=="auto"&&(marked||live.motion!=UINT_MAX));
-        EnableWindow(h(PreviewTongue),live.mode=="auto"&&!(row&&row->manual.contains(selected->name)));
+        bool manual=master()?current->masters.contains(selection()->group->id)||allPinned(*selection()->group):hasManual(*mesh(),*selected,row);
+        EnableWindow(h(PreviewTongue),live.mode=="auto"&&!manual);
         if(marked)str=L"已记动作 "+std::to_wstring(row->tongueCue->motion)+L" · 第 "+std::to_wstring(int(row->tongueCue->frame))+L" 帧";
         else if(live.motion!=UINT_MAX)str=L"当前动作 "+std::to_wstring(live.motion)+L" · "+std::to_wstring(int(live.frame))+L" 帧";
         else str=L"可试播，等待原生动作帧";
-        if(row&&row->manual.contains(selected->name))str=L"手动预览中 · 恢复跟随后可试播";
+        if(manual)str=L"手动预览中 · 恢复跟随后可试播";
         caption(SourceLabel,L"伸舌 · 自定动作触发");
     }
     EnableWindow(h(Calibrate),live.mode=="auto"&&live.face);caption(Stats,str);
@@ -352,8 +436,10 @@ template<class Change> bool edit(bool scoped,Change change){
     auto modified=std::make_shared<Profile>(*data->profile);
     alignRows(*modified,*outfit);
     if(scoped){
-        auto found=data->effective->rows.find(rowId());
-        if(found!=data->effective->rows.end())modified->rows[rowId()]=found->second;
+        forSelection([&](const EquippedRow& row,const Key&){
+            auto found=data->effective->rows.find(row.id);
+            if(found!=data->effective->rows.end())modified->rows[row.id]=found->second;
+        });
     }
     change(*modified);data->profile=modified;data->resolve();
     current=data->effective;data->dirty=true;return true;
@@ -374,13 +460,17 @@ void adjustBlink(int value){
 void changeWeight(){
     if(cancelDrag)return;
     auto k=key();auto m=mesh();if(!k||!m)return;
+    auto group=master()?selection()->group:nullptr;
+    if(group&&allPinned(*group)){tell(L"全部网格已独立，请展开后恢复跟随。");return;}
     const auto* previous=edited();
-    bool alreadyManual=previous&&(m->relative?previous->manual.contains(k->name):previous->time.has_value());
+    bool alreadyManual=group?current->masters.contains(group->id):previous&&(m->relative?previous->manual.contains(k->name):previous->time.has_value());
     float lo=m->relative?k->low:m->keys.front().frame,hi=m->relative?k->high:m->keys.back().frame;
+    if(group){lo=group->low;hi=group->high;}
     float value=std::lerp(lo,hi,float(SendMessageW(h(Slider),TBM_GETPOS,0,0))/1000);
     if(edit(true,[&](Profile& p){
         if((p.mode.empty()?legacy->mode:p.mode)=="off")p.mode="manual";
-        auto& e=p.rows[rowId()];if(m->relative)e.manual[k->name]=value;else e.time=value;
+        if(group)p.masters[group->id]=value;
+        else{auto& e=p.rows[rowId()];if(m->relative)e.manual[k->name]=value;else e.time=value;}
     })){
         if(!alreadyManual)InvalidateRect(h(Keys),nullptr,FALSE);
         InvalidateRect(h(Slider),nullptr,FALSE);
@@ -389,21 +479,30 @@ void changeWeight(){
 }
 void release(){
     auto k=key();if(!k)return;
-    if(edit(true,[&](Profile& p){auto& r=p.rows[rowId()];if(mesh()->relative)r.manual.erase(k->name);else r.time.reset();})){
+    if(edit(true,[&](Profile& p){
+        if(master())p.masters.erase(selection()->group->id);
+        else{auto& r=p.rows[rowId()];if(mesh()->relative)r.manual.erase(k->name);else r.time.reset();}
+    })){
         fillKeys();tell(L"已恢复跟随");refreshStatus();
     }
 }
 void setBinding(){
     auto k=key();int b=sel(Source)-2;if(!k||b< -2||b>SignalCount)return;
     if(b==SignalCount){
+        if(master()&&mixedSources(*selection()->group))return;
         auto ref=reference(*selectedRow(),k->name);
         if(binding(k->name)>=catalog::ruleBase)b=binding(k->name);
         else if(ref&&ref->formula>=0)b=catalog::source(int(ref-catalog::rules));
         else return;
     }
     if(edit(true,[&](Profile& p){
-        auto& r=p.rows[rowId()];r.reviewed=true;if(b==-2)r.bindings.erase(k->name);else r.bindings[k->name]=b;
-        r.manual.erase(k->name);if(b>=0)p.mode="auto";
+        if(master())p.masters.erase(selection()->group->id);
+        forSelection([&](const EquippedRow& row,const Key& item){
+            auto& r=p.rows[row.id];r.reviewed=true;
+            if(b==-2)r.bindings.erase(item.name);else r.bindings[item.name]=b;
+            if(!master())r.manual.erase(item.name);
+        });
+        if(b>=0)p.mode="auto";
     })){syncMode();refreshCharacters();fillKeys();tell(L"绑定已应用，保存方案后下次启动生效。");refreshStatus();}
 }
 void useTemplate(bool automatic){
@@ -528,6 +627,12 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         }
         if(id==ClearSearch&&ev==BN_CLICKED)SetWindowTextW(h(Search),L"");
         if(id==Keys&&ev==LBN_SELCHANGE)showKey(true);
+        if(id==Keys&&ev==LBN_DBLCLK&&master()){
+            auto& group=*selection()->group;
+            auto top=SendMessageW(h(Keys),LB_GETTOPINDEX,0,0);
+            if(!opened.erase(group.id))opened.insert(group.id);
+            fillKeys();SendMessageW(h(Keys),LB_SETTOPINDEX,top,0);
+        }
         if(id==Release&&ev==BN_CLICKED)release();
         if(id==BlinkDefault&&ev==BN_CLICKED)adjustBlink(100);
         if(id==Source&&ev==CBN_SELCHANGE)setBinding();
@@ -542,13 +647,20 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         }
         if(id==PreviewTongue&&ev==BN_CLICKED&&key()&&binding(key()->name)==TongueCue){
             std::lock_guard guard(data->lock);
-            if(data->outfit==outfit){data->previewRow=rowId();data->previewStart=GetTickCount64();}
+            if(data->outfit==outfit){
+                data->previewRow=rowId();data->previewRows.clear();
+                forSelection([&](const EquippedRow& r,const Key&){data->previewRows.insert(r.id);});
+                data->previewStart=GetTickCount64();
+            }
         }
         if(id==MarkTongue&&ev==BN_CLICKED&&key()&&binding(key()->name)==TongueCue){
             sampleState();
             if(edit(true,[&](Profile& p){
-                auto& cue=p.rows[rowId()].tongueCue;
-                if(cue)cue.reset();else if(live.motion!=UINT_MAX)cue=MotionCue{live.motion,live.frame};
+                const bool clear=p.rows[rowId()].tongueCue.has_value();
+                forSelection([&](const EquippedRow& row,const Key&){
+                    auto& cue=p.rows[row.id].tongueCue;
+                    if(clear)cue.reset();else if(live.motion!=UINT_MAX)cue=MotionCue{live.motion,live.frame};
+                });
             })){tell(L"伸舌动作帧已更新。保存方案后，下次进入游戏会沿用。");refreshStatus();}
         }
         if(id==Calibrate&&ev==BN_CLICKED){
@@ -627,6 +739,7 @@ void widgets(bool detailsOnly=false){
         select(Category,0);
         for(int i=0;i<4;++i)button(ZoneBrow+i,skin::zoneLabels[i],19+(i%2)*92,356+(i/2)*28,88,23);
         child(L"LISTBOX",L"",LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_TABSTOP,Keys,226,219,415,188);
+        SetWindowSubclass(h(Keys),linked::treeInput,6,0);
         keyTip.attach(wnd,h(Keys),tip);
         SetWindowTheme(h(Keys),skin::appearance.panelLight()?L"Explorer":L"DarkMode_Explorer",nullptr);
         stat(L"",KeyTitle,95,432,383,25);child(L"STATIC",L"",SS_RIGHT|SS_NOPREFIX,Value,508,430,121,30);

@@ -48,6 +48,14 @@ struct Channel {
     U period=0,curve=0;
     std::vector<std::pair<U,float>> frames;
 };
+// @set uses a concrete member path as an anchor, keeping old exact and global WSK1 selectors intact.
+inline bool linkedChannel(const Channel& c){return c.part==-1&&c.signature=="@set"&&c.path!="*";}
+inline bool matchesChannel(const Channel& c,const WSK_Key& k){
+    if(linkedChannel(c))return !(k.flags&(WSK_ABSOLUTE|WSK_SEPARATOR))&&
+        linked::scope(c.path)==linked::scope(k.path)&&c.key==linked::name(k.name);
+    return c.key==k.name&&(c.part<0||c.part==int(k.part))&&(c.path=="*"||c.path==k.path)&&
+        (c.signature=="*"||(c.signature==k.signature&&!(k.flags&WSK_AMBIGUOUS)&&c.path!="*"&&c.part>=0));
+}
 struct Filter {S input;float lo{},hi{};int native=-1;};
 struct Option {S name;std::vector<Channel> keys;std::vector<Filter> when;bool any=false;};
 struct Group {S name,initial;float scale=1;Transition fade;std::vector<Option> options;};
@@ -120,6 +128,7 @@ inline Preset parse(const S& bytes){
             else if((type=="key"||type=="track"||type=="map")&&o){
                 check(++nKeys<=4096,"channel limit");
                 auto& c=o->keys.emplace_back();c.part=integer(-1,4);c.path=canonical(word(256));c.signature=word(192);c.key=word();
+                if(c.signature=="@set")check(linkedChannel(c),"invalid linked selector");
                 if(type=="key")c.amount=num(-1e8f,1e8f);
                 if(type=="map"){
                     c.signal=word();c.native=nativeIndex(c.signal);

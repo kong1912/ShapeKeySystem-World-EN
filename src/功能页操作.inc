@@ -88,10 +88,20 @@ void makeCondition(bool extra){
 void makeTrack(){
     auto k=selected();check(k,"select key");U duration=whole(Duration,2,3600000);
     bool loop=index(Loop)==1;
-    S line="track "+selector()+" "+std::to_string(loop?duration:0)+" "+std::to_string(index(Curve))+
-           " 0 "+number(k->initial)+" "+std::to_string(loop?duration/2:duration)+" "+number(numeric(Precise));
-    if(loop)line+=" "+std::to_string(duration)+" "+number(k->initial);
-    appendAction(line+"\n");
+    auto peak=number(numeric(Precise));
+    auto line=[&](const S& address,float initial){
+        auto text="track "+address+" "+std::to_string(loop?duration:0)+" "+std::to_string(index(Curve))+
+            " 0 "+number(initial)+" "+std::to_string(loop?duration/2:duration)+" "+peak;
+        if(loop)text+=" "+std::to_string(duration)+" "+number(initial);
+        return text+"\n";
+    };
+    S rows=line(selector(),k->initial);
+    // A loop must return to each mesh's own authored rest point.
+    if(auto g=selectedGroup())for(auto m:g->members){
+        auto& item=keys[m.key];
+        if(item.initial!=k->initial)rows+=line(exactSelector(item),item.initial);
+    }
+    appendAction(rows);
 }
 void sampleAnimation(int id){
     if(index(Who)<0||actors.at(index(Who)).actor.kind>WSK_PREVIEW){
@@ -110,19 +120,22 @@ void sampleAnimation(int id){
         sample.groups[0].options.size()==1,"invalid sample");
     S text="WSK1 "+quote(sample.name)+" local * 0\ngroup 动画 播放 1 100 160 1\noption 播放\n";
     auto& tracks=sample.groups[0].options[0].keys;
-    size_t mapped=0;
+    auto addresses=autoSelectors();
+    std::set<S> mapped;
     for(auto& [name,slot]:matches[rig].keys){
         auto original=std::string_view(catalog::rules[slot].name);
         auto it=std::find_if(tracks.begin(),tracks.end(),[&](auto& t){return t.key==original;});
         if(it==tracks.end()||it->frames.empty())continue;
-        text+="track -1 * * "+quote(name)+" 0 0";
-        for(auto [ms,weight]:it->frames)text+=" "+std::to_string(ms)+" "+number(weight);
-        text+="\n";++mapped;
-        check(text.size()<=1024*1024,"sample too large");
+        for(auto& targetKey:addresses[name])if(mapped.insert(targetKey).second){
+            text+="track "+targetKey+" 0 0";
+            for(auto [ms,weight]:it->frames)text+=" "+std::to_string(ms)+" "+number(weight);
+            text+="\n";
+            check(text.size()<=1024*1024,"sample too large");
+        }
     }
-    if(!mapped){status(L"当前模型没有示例中的动画键");return;}
+    if(mapped.empty()){status(L"当前模型没有示例中的动画键");return;}
     parse(text);doc(text);syncHeader();
-    status(wide(sample.name)+L"  ·  "+std::to_wstring(mapped)+L" 条轨道已放入草稿，点预览播放");
+    status(wide(sample.name)+L"  ·  "+std::to_wstring(mapped.size())+L" 条轨道已放入草稿，点预览播放");
 }
 void mapping(bool all){
     S rows,params=" "+number(numeric(Gain))+" "+number(numeric(Bias))+" "+number(numeric(Smooth))+"\n";
@@ -134,20 +147,21 @@ void mapping(bool all){
         for(auto& k:keys)if(!(k.flags&(WSK_SEPARATOR|WSK_ABSOLUTE)))raw.emplace_back(k.name);
         auto matches=catalog::matchNames(raw);
         std::set<S> mapped;
-        // Retain original mesh spellings in selectors, including aliases and LOD.
+        auto addresses=autoSelectors();
+        auto mapKey=[&](const S& raw,const S& source){
+            for(auto& addr:addresses[raw])if(mapped.insert(addr).second)rows+="map "+addr+" "+source+params;
+        };
         const auto& channels=Capture::names();
         int ar=catalog::templateIndex("arkit");
         if(ar>=0)for(auto& [key,slot]:matches[ar].keys){
             S input="in."+S(catalog::rules[slot].name);
-            if(std::find(channels.begin(),channels.end(),input)!=channels.end()&&mapped.emplace(key).second)
-                rows+="map -1 * * "+quote(key)+" "+input+params;
+            if(std::find(channels.begin(),channels.end(),input)!=channels.end())mapKey(key,input);
         }
         int best=catalog::suggested(matches);
         if(best>=0){
             CameraPose valid(Capture::Weights{});
             for(auto& [key,slot]:matches[best].keys){
-                if(valid.resolve(slot)&&mapped.emplace(key).second)
-                    rows+="map -1 * * "+quote(key)+" rig."+catalog::templates[best].id+params;
+                if(valid.resolve(slot))mapKey(key,S("rig.")+catalog::templates[best].id);
             }
         }
         if(rows.empty()){status(L"未识别到可用的角色方案或面捕键，请逐项添加映射");return;}

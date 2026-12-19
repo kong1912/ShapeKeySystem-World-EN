@@ -231,6 +231,7 @@ void baseLayerTest(){
     std::cout<<"PASS 0.300 0.475 0.650 1.000 0.300, opposition, ranges, mute, manual, reload and shared vertices\n";
 }
 
+#include "test_linked.inc"
 void templateRestTest(){
     namespace c=catalog;
     size_t profiles=0,bindings=0,curved=0,split=0,meters=0;
@@ -739,7 +740,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
+        linkedTest(argv[1]);eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;

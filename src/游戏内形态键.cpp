@@ -52,7 +52,7 @@ void log(const std::string& s){
         if(remote){profile=actor.bound;revision=actor.revision;}
         else {std::lock_guard guard(panel.lock);profile=panel.effective;revision=panel.revision;
          auto elapsed=GetTickCount64()-panel.previewStart;
-         if(panel.previewStart&&elapsed<800){float t=float(elapsed)/800.f;input.preview=std::sin(3.14159265f*t);input.previewRow=panel.previewRow;}
+         if(panel.previewStart&&elapsed<800){float t=float(elapsed)/800.f;input.preview=std::sin(3.14159265f*t);input.previewRow=panel.previewRow;input.previewRows=panel.previewRows;}
          if(lastNeutralRequest!=panel.neutralRequest){face.resetNeutral();actor.faceWindow.clear();lastNeutralRequest=panel.neutralRequest;}}
         actor.expected={};
         input.mode=profile->mode.empty()?config.mode:profile->mode;

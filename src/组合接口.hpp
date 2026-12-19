@@ -123,10 +123,7 @@ inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& re
                 for(auto& channel:o->keys){
                     bool found=false;
                     for(auto& k:a.keys){
-                        if(channel.key!=k.name||(channel.part>=0&&channel.part!=int(k.part))||
-                           (channel.path!="*"&&channel.path!=k.path))continue;
-                        if(channel.signature!="*"&&(channel.signature!=k.signature||(k.flags&WSK_AMBIGUOUS)||
-                           channel.path=="*"||channel.part<0))continue;
+                        if(!matchesChannel(channel,k))continue;
                         if(!blocked(k)){found=true;break;}
                     }
                     if(found)++result.matched;else ++result.missing;

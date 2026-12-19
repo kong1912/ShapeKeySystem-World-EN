@@ -14,7 +14,9 @@ enum WSK_Feature { WSK_RAW=1, WSK_TIME=2, WSK_SELECTION=4, WSK_LEASES=8, WSK_PER
 enum WSK_KeyFlags { WSK_ABSOLUTE=1, WSK_MUTED=2, WSK_AMBIGUOUS=4, WSK_MANUAL=8, WSK_BLENDING=16, WSK_TRANSLATED=32, WSK_SEPARATOR=64,
     /* WSK_NPC_EQUIPMENT: NO_FACE_INPUT is per NPC snapshot. Only EQUIPMENT keys may
        be edited while that bit is set. Always check actor and key status first. */
-    WSK_NO_FACE_INPUT=128, WSK_EQUIPMENT=256 };
+    WSK_NO_FACE_INPUT=128, WSK_EQUIPMENT=256,
+    /* Optional hint. The relative key and its parent have no vertex or normal rows. */
+    WSK_NO_DELTA=512 };
 enum WSK_Catalog { WSK_LIST_PRESET=1, WSK_LIST_GROUP, WSK_LIST_OPTION };
 #pragma pack(push,8)
 typedef struct WSK_Target {

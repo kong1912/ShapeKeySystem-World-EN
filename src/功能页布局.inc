@@ -94,7 +94,7 @@ void layout(int next,int scale){
             labelRow(Text3,L"分组名称",144,GroupName);
             place(Label,x,178,n-152);place(Merge,right-146,178,146);
             row(x,213,n,{AddKey,CaptureAll});
-            title(Hint,L"拖动左侧滑块试调，加入草稿后可到键组页联动。",x,249,n);
+            title(Hint,L"点箭头展开，单独试调后可恢复跟随。",x,249,n);
         }else if(page==GroupPage){
             row(x,79,n,{Groups,Options});
             place(Inputs,x,108,n-74);place(Scale,right-68,108,68);
@@ -223,9 +223,15 @@ void draw(const DRAWITEMSTRUCT& d){
         }
         if(chosen)fill(d.hDC,{r.left,r.top,r.left+px(3),r.bottom},c.brass);
         RECT name=r;name.left+=px(8);name.right-=px(55);
-        type(d.hDC,name,(title.section.empty()?L"":title.section+L" · ")+title.display(displayMode),font,chosen?c.brass:c.ink);
+        auto& g=channel(visible[d.itemID]);
+        bool total=master(d.itemID);
+        W text=children[d.itemID]?L"    └ "+wide(k.material)+(k.flags&WSK_NO_DELTA?L" · 无位移":L"")+L" · "+wide(k.name):
+            (title.section.empty()?L"":title.section+L" · ")+title.display(displayMode);
+        if(total)text=(opened.contains(g.id)?L"▼  ":L"▶  ")+text;
+        type(d.hDC,name,text,font,chosen?c.brass:c.ink);
         RECT tag=r;tag.left=tag.right-px(54);tag.right-=px(6);
-        type(d.hDC,tag,part(k.part)+L" "+std::to_wstring(k.mesh),font,c.muted,DT_RIGHT);
+        W info=total?L"× "+std::to_wstring(g.members.size()):pins.contains(k.id)&&g.merged()?L"独立":part(k.part)+L" "+std::to_wstring(k.mesh);
+        type(d.hDC,tag,info,font,c.muted,DT_RIGHT);
         line(d.hDC,r.left,r.bottom-1,r.right,r.bottom-1,c.rule);
         return;
     }

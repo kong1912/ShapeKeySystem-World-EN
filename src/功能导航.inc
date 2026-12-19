@@ -38,6 +38,7 @@ void showTab(int id){
         auto next=std::make_shared<studio::View>();
         if(auto row=selectedRow();row&&key()){
             next->preferredKey=key()->name;next->preferredMesh=row->signature;next->preferredPart=row->part;
+            next->preferredChild=selection()->child;
         }
         next->dpi=dpi;
         auto child=CreateWindowExW(WS_EX_CONTROLPARENT,toolClass,L"",WS_CHILD|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,

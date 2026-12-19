@@ -7,6 +7,26 @@
 #include "编辑角色.hpp"
 #pragma comment(lib,"comdlg32.lib")
 
+namespace sks::linked {
+// The disclosure arrow toggles on a single click. The rest of the row
+// retains normal ListBox selection and double-click semantics.
+inline LRESULT CALLBACK treeInput(HWND list,UINT m,WPARAM a,LPARAM b,UINT_PTR,DWORD_PTR){
+    if(m==WM_LBUTTONDOWN&&LOWORD(b)<MulDiv(27,GetDpiForWindow(list),96)){
+        auto hit=SendMessageW(list,LB_ITEMFROMPOINT,0,b);
+        if(!HIWORD(hit)&&LOWORD(hit)<SendMessageW(list,LB_GETCOUNT,0,0)){
+            SetFocus(list);
+            SendMessageW(list,LB_SETCURSEL,LOWORD(hit),0);
+            SendMessageW(GetParent(list),WM_COMMAND,MAKEWPARAM(GetDlgCtrlID(list),LBN_SELCHANGE),LPARAM(list));
+            SendMessageW(GetParent(list),WM_COMMAND,MAKEWPARAM(GetDlgCtrlID(list),LBN_DBLCLK),LPARAM(list));
+            return 0;
+        }
+    }
+    if(m==WM_KEYDOWN&&a==VK_SPACE&&!(b&(1LL<<30))){
+        SendMessageW(GetParent(list),WM_COMMAND,MAKEWPARAM(GetDlgCtrlID(list),LBN_DBLCLK),LPARAM(list));return 0;
+    }
+    return DefSubclassProc(list,m,a,b);
+}
+}
 namespace sks::combo::studio {
 using W=std::wstring;
 inline W wide(const S& u){
@@ -53,7 +73,7 @@ enum Id {
 };
 struct Memory {W text,group,option,title;bool dirty{};};
 struct View:std::enable_shared_from_this<View> {
-    S preferredKey,preferredMesh;int preferredPart=-1;
+    S preferredKey,preferredMesh;int preferredPart=-1;bool preferredChild=false;
     HWND w{};HFONT font{};HBRUSH bg{};int dpi=96;
     std::vector<picker::Choice> actors;std::vector<WSK_Key> keys;std::vector<WSK_Entry> entries;
     std::vector<U> visible;
@@ -125,12 +145,13 @@ struct View:std::enable_shared_from_this<View> {
             child(id,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL|
                 (id==Who?CBS_OWNERDRAWFIXED|CBS_HASSTRINGS:0));
         child(List,L"LISTBOX",L"",LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_BORDER|WS_VSCROLL|WS_TABSTOP);
+        SetWindowSubclass(h(List),linked::treeInput,6,0);
         for(int id:{Weight,Inputs}){
             child(id,TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP);
             msg(id,TBM_SETRANGE,1,MAKELONG(0,1000));
         }
         msg(Inputs,TBM_SETPOS,1,1000);
-        child(Merge,L"BUTTON",L"联动所有同名键",BS_AUTOCHECKBOX|WS_TABSTOP);
+        child(Merge,L"BUTTON",L"合并同名键",BS_AUTOCHECKBOX|WS_TABSTOP);msg(Merge,BM_SETCHECK,BST_CHECKED);
         child(Doc,L"EDIT",L"",ES_MULTILINE|ES_WANTRETURN|ES_AUTOVSCROLL|WS_HSCROLL|WS_VSCROLL|WS_BORDER|WS_TABSTOP);
         msg(Doc,EM_SETLIMITTEXT,1048576);
         field(Filter,L"");field(Precise,L"0");field(Alias,L"");field(Note,L"");field(Min,L"0.5");field(Max,L"1");
@@ -162,12 +183,21 @@ struct View:std::enable_shared_from_this<View> {
     WSK_Key* selected(){
         U i=U(msg(List,LB_GETCURSEL));return i<visible.size()&&!(keys[visible[i]].flags&WSK_SEPARATOR)?&keys[visible[i]]:nullptr;
     }
+#include "同名试调.inc"
     void selectKey(){
         auto k=selected();if(!k){set(Detail,L"");set(Live,L"");return;}
-        set(Detail,((k->flags&WSK_NO_FACE_INPUT)?(blocked(*k)?L"无原脸输入 · 暂不可用  ":L"仅装备 · 无原脸输入  "):L"")+part(k->part)+L"  #"+std::to_wstring(k->mesh)+L"  "+wide(k->material)+L"  "+wide(k->note));
+        auto g=selectedGroup();
+        if(g){
+            auto v=summary(*g);
+            set(Detail,L"总值  ·  "+wide(g->id.first.substr(g->id.first.rfind('/')+1))+L"  ·  "+
+                std::to_wstring(g->members.size())+L" 个网格"+(v.count<g->members.size()?L" · 缺原脸输入":L""));
+        }
+        else set(Detail,((k->flags&WSK_NO_FACE_INPUT)?(blocked(*k)?L"无原脸输入 · 暂不可用  ":L"仅装备 · 无原脸输入  "):L"")+part(k->part)+L"  #"+std::to_wstring(k->mesh)+L"  "+wide(k->material)+L"  "+wide(k->note));
         set(Alias,k->flags&WSK_TRANSLATED?L"":wide(k->alias));set(Note,wide(k->note));
-        set(Precise,wide(number(k->current)));
-        float norm=k->high>k->low?std::clamp((k->current-k->low)/(k->high-k->low),0.f,1.f):0;
+        float v=g?(masters.contains(g->id)?masters.at(g->id):summary(*g).value):k->current;
+        set(Precise,wide(number(v)));
+        auto lo=g?g->low:k->low,hi=g?g->high:k->high;
+        float norm=hi>lo?std::clamp((v-lo)/(hi-lo),0.f,1.f):0;
         msg(Weight,TBM_SETPOS,1,int(norm*1000));
     }
     void filter(){
@@ -175,14 +205,24 @@ struct View:std::enable_shared_from_this<View> {
         bool shown=(GetWindowLongW(h(List),GWL_STYLE)&WS_VISIBLE)!=0;
         W q=labels::searchText(value(Filter));
         if(shown)msg(List,WM_SETREDRAW,FALSE);
-        msg(List,LB_RESETCONTENT);visible.clear();
-        for(U i=0;i<keys.size();++i){
+        msg(List,LB_RESETCONTENT);visible.clear();children.clear();
+        auto matches=[&](size_t i){
+            if(q.empty())return true;
             auto& k=keys[i];W str=part(k.part)+L" · "+wide(k.category)+L"  "+titles[i].search();
-            if(*k.alias)str+=L"  /  "+wide(k.name);
-            str+=L"    "+wide(k.material)+L"   #"+std::to_wstring(k.mesh)+L"  "+wide(k.path)+L"  "+wide(k.note);
-            if(!q.empty()&&labels::searchText(str).find(q)==W::npos)continue;
-            msg(List,LB_ADDSTRING,0,(LPARAM)str.c_str());visible.push_back(i);
-        }
+            str+=L"  "+wide(k.name)+L"  "+wide(k.material)+L"   #"+std::to_wstring(k.mesh)+L"  "+wide(k.path)+L"  "+wide(k.note);
+            return labels::searchText(str).find(q)!=W::npos;
+        };
+        auto addRow=[&](size_t i,bool child){
+            auto str=titles[i].search();
+            msg(List,LB_ADDSTRING,0,(LPARAM)str.c_str());visible.push_back(U(i));children.push_back(child);
+        };
+        if(joined){
+            for(auto& g:channels.groups){
+                if(!std::any_of(g.members.begin(),g.members.end(),[&](auto m){return matches(m.key);}))continue;
+                addRow(g.members.front().key,false);
+                if(g.merged()&&opened.contains(g.id))for(auto m:g.members)addRow(m.key,true);
+            }
+        }else for(U i=0;i<keys.size();++i)if(matches(i))addRow(i,false);
         for(U i=0;i<visible.size();++i)if(!(keys[visible[i]].flags&WSK_SEPARATOR)){msg(List,LB_SETCURSEL,i);break;}
         if(shown)msg(List,WM_SETREDRAW,TRUE);InvalidateRect(h(List),nullptr,TRUE);selectKey();
     }
@@ -205,7 +245,12 @@ struct View:std::enable_shared_from_this<View> {
         auto next=cur>=0&&cur<int(actors.size())?actors[cur].actor.target:WSK_Target{};
         bool switching=next.id!=target.id||next.revision!=target.revision;
         U preserve=!switching&&selected()?selected()->id:0;
-        target=next;
+        bool child=joined&&preserve&&children[size_t(msg(List,LB_GETCURSEL))];
+        if(switching){
+            if(GetCapture()==h(Weight))SendMessageW(h(Weight),WM_CANCELMODE,0,0);
+            clearTrials();opened.clear();recordKey=0;record.clear();set(StartRec,L"录制选中键");
+        }
+        visible.clear();children.clear();target=next;
         if(switching&&target.id){
             int kind=actors[cur].actor.kind;
             if(value(Doc).empty())msg(Scope,CB_SETCURSEL,kind==WSK_CINEMATIC?3:kind==WSK_NPC?2:kind==WSK_PEER?1:0);
@@ -215,16 +260,24 @@ struct View:std::enable_shared_from_this<View> {
             int n=list<WSK_Key>(target,nullptr,0);if(n>0){keys.resize(n);if(list(target,keys.data(),n)!=n)keys.clear();}
             int m=list<WSK_Entry>(target,nullptr,0);if(m>0){entries.resize(m);if(list(target,entries.data(),m)!=m)entries.clear();}
         }
-        updateTitles();filter();
-        if(preserve)for(U i=0;i<visible.size();++i)if(keys[visible[i]].id==preserve){msg(List,LB_SETCURSEL,i);selectKey();break;}
+        rebuildChannels();updateTitles();
         if(target.id&&!preferredKey.empty()&&actors[cur].actor.kind<=WSK_PREVIEW){
-            for(U i=0;i<visible.size();++i){
-                auto& k=keys[visible[i]];
-                if(k.part==preferredPart&&preferredMesh==k.signature&&preferredKey==k.name){
-                    msg(List,LB_SETCURSEL,i);selectKey();break;
-                }
+            for(size_t i=0;i<keys.size();++i){
+                auto& item=keys[i];
+                if(item.part!=preferredPart||preferredMesh!=item.signature||preferredKey!=item.name)continue;
+                child=joined&&preferredChild&&channel(i).merged();
+                if(child)opened.insert(channel(i).id);
+                preserve=item.id;break;
             }
             preferredKey.clear();
+        }
+        filter();
+        if(preserve)for(U i=0;i<visible.size();++i){
+            if(children[i]!=child)continue;
+            if(keys[visible[i]].id==preserve||(master(i)&&std::any_of(channel(visible[i]).members.begin(),
+                channel(visible[i]).members.end(),[&](auto m){return keys[m.key].id==preserve;}))){
+                msg(List,LB_SETCURSEL,i);selectKey();break;
+            }
         }
         int select=-1;
         for(auto& e:entries){
@@ -250,7 +303,7 @@ struct View:std::enable_shared_from_this<View> {
                 roster.reserve(db.actors.size());
                 for(auto& [_,a]:db.actors){
                     auto& c=roster.emplace_back();c.actor=a.actor;c.models=a.models;
-                    c.separators=a.separators;c.times=a.times;
+                    c.separators=a.separators;c.times=a.times;c.duplicates=joined?a.duplicates:0;
                 }
             }
         }
@@ -281,17 +334,10 @@ struct View:std::enable_shared_from_this<View> {
            result.status==WSK_PARTIAL?L"部分键缺失，保留有效项":result.status==WSK_DISABLED?L"当前已暂停":
            result.status<0?L"目标不存在或数值超出范围":e.release?L"已归还":L"本次试调生效，返回表情页时归还");
     }
-    void adjust(float v){
-        auto k=selected();if(!k)return;
-        WSK_Edit e{};e.op=WSK_VALUE;e.key=k->id;e.value=std::clamp(v,k->low,k->high);e.exitMs=100;e.curve=1;
-        send(e);set(Precise,wide(number(e.value)));
-        if(k->high>k->low)msg(Weight,TBM_SETPOS,1,int(1000*(e.value-k->low)/(k->high-k->low)));
-    }
+    void adjust(float v){applyKeys(v);}
     S selector(){
         auto k=selected();check(k,"no key");
-        if(msg(Merge,BM_GETCHECK)==BST_CHECKED)return "-1 * * "+quote(k->name);
-        check(!(k->flags&WSK_AMBIGUOUS),"duplicate mesh signature");
-        return std::to_string(k->part)+" "+quote(k->path)+" "+quote(k->signature)+" "+quote(k->name);
+        return selectedGroup()?groupSelector(*k):exactSelector(*k);
     }
     void doc(S text,bool append=false,bool clean=false){
         W old=value(Doc);
@@ -310,7 +356,7 @@ struct View:std::enable_shared_from_this<View> {
         auto& db=service();std::lock_guard guard(db.lock);
         auto a=db.lookup(target);check(a,"missing actor");
         check(!p||a->matches(*p),"wrong equipment or actor");
-        a->nextAudition=p;a->auditionPending=true;a->dirty=true;
+        clearTrials();a->nextAudition=p;a->auditionPending=true;a->dirty=true;
         std::erase_if(a->leases,[](auto& item){item.second.erase(player);return item.second.empty();});
         status(enable?L"草稿预览中，可在键组页切换选项":L"已退出草稿预览");
     }
@@ -340,7 +386,7 @@ struct View:std::enable_shared_from_this<View> {
         }
     }
     void releaseView(){
-        keep(player,target,0,true);
+        clearTrials();keep(player,target,0,true);
         auto& db=service();std::lock_guard guard(db.lock);
         if(auto a=db.lookup(target);a&&(a->audition||a->auditionPending)){
             a->nextAudition.reset();a->auditionPending=true;a->dirty=true;
@@ -352,10 +398,7 @@ struct View:std::enable_shared_from_this<View> {
         if(!msg(Who,CB_GETDROPPEDSTATE)&&(apiRevision()!=seen||bank!=labels::shared.load()||displayMode!=skin::appearance.keyNames())&&GetCapture()!=h(Weight)&&GetCapture()!=h(Inputs))refresh();
         if(!target.id)return;
         keep(player,target,2000,false);
-        if(auto k=selected();k&&getKey(target,k->id,k)>=0){
-            W who=*k->owner?wide(k->owner):(k->flags&WSK_MANUAL)?L"手动":L"跟随";
-            wchar_t buf[300]{};swprintf_s(buf,L"%.3f → %.3f    [%.2f, %.2f]    %s",k->current,k->target,k->low,k->high,who.c_str());set(Live,buf);
-        }
+        refreshKeyReadings();
         updateSignal();
         if(recordKey){
             WSK_Key k{};
@@ -378,6 +421,14 @@ struct View:std::enable_shared_from_this<View> {
         if(!ready)return;
         if(id==Filter&&code==EN_CHANGE){filter();return;}
         if(id==Doc&&code==EN_CHANGE){dirty=true;return;}
+        if(id==List&&code==LBN_DBLCLK){
+            if(auto g=selectedGroup()){
+                if(!opened.erase(g->id))opened.insert(g->id);
+                auto top=msg(List,LB_GETTOPINDEX),pos=msg(List,LB_GETCURSEL);
+                filter();msg(List,LB_SETCURSEL,pos);msg(List,LB_SETTOPINDEX,top);selectKey();
+            }
+            return;
+        }
         if(id==List&&code==LBN_SELCHANGE){selectKey();return;}
         if(id==Who){
             // Browsing a dropped list must not release an active preview.
@@ -412,12 +463,13 @@ struct View:std::enable_shared_from_this<View> {
             set(NameMode,labels::formatMode(displayMode));layout(page,dpi);InvalidateRect(h(List),nullptr,TRUE);break;
         case Scan:labels::reload=true;rescan();status(L"已申请重扫，装备代次将更新");break;
         case Apply:adjust(numeric(Precise));break;
-        case Initial:if(k)adjust(k->initial);break;
-        case Follow:if(k){e.op=WSK_VALUE;e.release=1;e.key=k->id;send(e);}break;
+        case Merge:joined=msg(Merge,BM_GETCHECK)==BST_CHECKED;refresh();break;
+        case Initial:if(k)applyKeys(k->initial,false,true);break;
+        case Follow:applyKeys(0,true);break;
         case All:releaseView();status(L"已退出本窗口的试调与草稿预览");break;
         case Take:{
             auto& db=service();std::lock_guard guard(db.lock);
-            if(auto a=db.lookup(target)){a->leases.clear();status(L"已收回当前实例的全部来源。其他插件可再次申请。");}
+            if(auto a=db.lookup(target)){a->leases.clear();clearTrials();status(L"已收回当前实例的全部来源。其他插件可再次申请。");}
             break;
         }
         case Select:if(index(Config)<0){status(L"请选择预设，或到预设管理导入文件");break;}e.op=WSK_PRESET;put(e.name,utf(value(Config)));send(e);break;
@@ -438,10 +490,7 @@ struct View:std::enable_shared_from_this<View> {
             doc(line+"option "+quote(option)+"\n",id!=New);status(L"已建选项，请加入当前键或添加轨道、映射");break;
         }
         case CaptureAll:{
-            S rows;std::vector<WSK_Key> copy(keys.size());
-            if(list(target,copy.data(),U(copy.size()))!=int(copy.size()))break;
-            for(auto& item:copy)if(!strcmp(item.owner,player)&&!(item.flags&WSK_AMBIGUOUS))
-                rows+="key "+std::to_string(item.part)+" "+quote(item.path)+" "+quote(item.signature)+" "+quote(item.name)+" "+number(item.target)+"\n";
+            S rows=captureTrials();
             check(!rows.empty(),"no edited keys");appendAction(rows);break;
         }
         case AddKey:appendAction("key "+selector()+" "+number(numeric(Precise))+"\n");break;
@@ -465,6 +514,10 @@ struct View:std::enable_shared_from_this<View> {
         }
         case StartRec:
             if(!recordKey&&k){
+                if(auto g=selectedGroup()){
+                    auto i=std::find_if(g->members.begin(),g->members.end(),[&](auto m){auto& item=keys[m.key];return !blocked(item)&&!pins.contains(item.id);});
+                    check(i!=g->members.end(),"no follower");k=&keys[i->key];
+                }
                 record="track "+selector()+" 0 0 0 "+number(k->current);
                 recStart=tick();recordKey=k->id;set(StartRec,L"停止并插入");
             }else if(recordKey){
@@ -507,7 +560,10 @@ inline LRESULT CALLBACK handle(HWND hwnd,UINT m,WPARAM a,LPARAM b){
         case WM_TIMER:v->timer();return 0;
         case WM_HSCROLL:
             if((HWND)b==v->h(Weight)){
-                if(auto k=v->selected())v->adjust(std::lerp(k->low,k->high,float(v->msg(Weight,TBM_GETPOS))/1000));
+                if(auto k=v->selected()){
+                    auto g=v->selectedGroup();
+                    v->adjust(std::lerp(g?g->low:k->low,g?g->high:k->high,float(v->msg(Weight,TBM_GETPOS))/1000));
+                }
             }else if((HWND)b==v->h(Inputs)){
                 v->set(Scale,wide(number(float(v->msg(Inputs,TBM_GETPOS))/1000)));v->command(Choose,BN_CLICKED);
             }return 0;
