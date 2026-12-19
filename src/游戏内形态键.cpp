@@ -26,6 +26,7 @@ void log(const std::string& s){
 #include "装备驱动.inc"
     fs::file_time_type stamp{};uint64_t badControlUntil=0;Control config,remoteControl;
     uint64_t lastNeutralRequest=0;
+    BlinkMeter blinkMeter;
     void settingsUpdate(){
         std::error_code ec;auto next=fs::last_write_time(settings,ec);
         if(ec||stamp==next||GetTickCount64()<badControlUntil)return;
@@ -88,8 +89,13 @@ void log(const std::string& s){
             input.available=raw.valid;
             if(!remote&&input.face!=faceValid){log(input.face?"native face signals active":"native face signals unavailable");faceValid=input.face;}
             auto normalize=[&](int begin,int end){
-                for(int i=begin;i<end;++i)if(raw.valid[i])
+                for(int i=begin;i<end;++i)if(raw.valid[i]){
                     input.signals[i]=defaultSignalWeight(i,raw.value[i]);
+                    // Only automatic native lids. Explicit calibration below
+                    // replaces this value; composites and meshes consume it once.
+                    if(i==BlinkL||i==BlinkR)
+                        input.signals[i]=blinkResponse(input.signals[i],profile->blinkPercent());
+                }
                 for(const auto& b:config.signals)if(int(b.channel)>=begin&&int(b.channel)<end&&raw.valid[b.channel]){
                     float weight=faceWeight(raw.value[b.channel],b.zero,b.full);
                     input.signals[b.channel]=weight;
@@ -133,6 +139,7 @@ void log(const std::string& s){
             }
         }
         input.base=w;input.absolute=absolute;
+        if(!remote)blinkMeter.sample(input,GetTickCount64(),face.generation,revision);
 #include "姿态提交.inc"
 DWORD WINAPI worker(void*){
     try{

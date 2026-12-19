@@ -118,7 +118,7 @@ void drawPanel(HDC target,RECT invalid){
         if(diagnostic&&invalid.bottom>=px(583))drawNetwork(dc);
     }
     if(expanded&&!diagnostic){
-        const int x=embedded?15:19,y=embedded?geometry.advancedY+99:684;
+        const int x=embedded?15:19,y=embedded?geometry.advancedY+133:718;
         const int right=embedded?geometry.right():641;
         line(dc,px(x),px(y-6),px(right),px(y-6),tone.rule);
         type(dc,logical(x,y,49,25),L"主界面",font,tone.ink);
@@ -264,7 +264,7 @@ LRESULT CALLBACK paintControl(HWND control,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR
     RECT r{};GetClientRect(control,&r);
     bool enabled=IsWindowEnabled(control)!=FALSE,focused=GetFocus()==control;
     int id=GetDlgCtrlID(control);
-    if(id==Slider||id==studio::Weight||id==studio::Inputs){
+    if(id==Slider||id==BlinkScale||id==studio::Weight||id==studio::Inputs){
         fill(dc,r,id==Slider?tone.card:tone.bg);RECT thumb{};SendMessageW(control,TBM_GETTHUMBRECT,0,reinterpret_cast<LPARAM>(&thumb));
         int cy=(r.top+r.bottom)/2,half=(thumb.right-thumb.left)/2,x=thumb.left+half;
         RECT track{std::max(px(3),half),cy-px(2),r.right-std::max(px(3),half),cy+px(2)};

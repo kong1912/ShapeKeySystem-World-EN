@@ -3,6 +3,7 @@
 #include "装备名称.hpp"
 #include "联机状态.hpp"
 #include <iomanip>
+#include <deque>
 #include <optional>
 #include <set>
 #include <memory>
@@ -20,9 +21,30 @@ struct RowSettings {
     std::optional<float> time;
     std::set<std::string> suppressed; // Derived from this outfit only. Never serialized.
 };
+inline constexpr int blinkMin=50,blinkMax=450;
+inline float blinkResponse(float v,int percent){
+    // Keep slight lid motion intact when boosting. No time filter, so a wink
+    // never recruits the other eye or changes the timing of the source clip.
+    if(percent==100)return v;
+    const float gain=float(percent)*.01f;
+    if(percent<100)return v*gain;
+    constexpr float knee=.2f;
+    return v<=knee?v:std::min(1.f,knee+(v-knee)*gain);
+}
 struct Profile {
     std::string mode; // empty follows control.txt
     std::map<RowId,RowSettings> rows;
+    std::map<std::string,int> blink;
+    std::string blinkScope; // Resolved per outfit, not serialized.
+    int blinkPercent()const{
+        auto it=blink.find(blinkScope);
+        return it==blink.end()?100:it->second;
+    }
+    void setBlink(const std::string& scope,int value){
+        check((scope=="@custom"||scope=="@mixed"||catalog::templateIndex(scope)>=0)
+              &&value>=blinkMin&&value<=blinkMax,"invalid blink adjustment");
+        if(value==100)blink.erase(scope);else blink[scope]=value;
+    }
 };
 inline bool panelMode(const std::string& mode){
     return mode.empty()||mode=="auto"||mode=="manual"||mode=="play"||mode=="motion"||mode=="off";
@@ -34,13 +56,16 @@ inline Profile readProfile(const std::filesystem::path& path){
     std::ifstream f(path,std::ios::binary);std::string line;
     check(bool(std::getline(f,line)),"empty profile");
     if(!line.empty()&&line.back()=='\r')line.pop_back();
-    check(line=="WorldShapeKeys 1"||line=="WorldShapeKeys 2","invalid profile header");
+    check(line=="WorldShapeKeys 1"||line=="WorldShapeKeys 2"||line=="WorldShapeKeys 3","invalid profile header");
     RowSettings* row=nullptr;
     std::string cmd;
     while(f>>cmd){
         auto& s=f;std::string name;
         if(cmd=="mode"){
             check(bool(s>>std::quoted(result.mode))&&panelMode(result.mode),"invalid profile mode");
+        }else if(cmd=="blink"){
+            int v{};check(bool(s>>std::quoted(name)>>v),"invalid blink setting");
+            result.setBlink(name,v);
         }else if(cmd=="mesh"){
             RowId id;check(bool(s>>std::quoted(id.first)>>id.second)&&!id.first.empty(),"invalid profile mesh");
             row=&result.rows[id];
@@ -76,7 +101,8 @@ inline void saveProfile(const Profile& profile,const std::filesystem::path& path
     auto temp=path;temp+=L".tmp";
     std::ofstream f(temp,std::ios::binary|std::ios::trunc);
     check(bool(f),"open profile failed");f<<std::setprecision(std::numeric_limits<float>::max_digits10);
-    f<<"WorldShapeKeys 2\nmode "<<std::quoted(profile.mode)<<"\n";
+    f<<"WorldShapeKeys "<<(profile.blink.empty()?2:3)<<"\nmode "<<std::quoted(profile.mode)<<"\n";
+    for(auto& [scope,v]:profile.blink)f<<"blink "<<std::quoted(scope)<<" "<<v<<"\n";
     for(const auto& [id,row]:profile.rows){
         if(row.manual.empty()&&row.bindings.empty()&&row.character.empty()&&!row.time&&!row.tongueCue)continue;
         f<<"mesh "<<std::quoted(id.first)<<" "<<id.second<<"\n";
@@ -100,8 +126,31 @@ struct InputPose {
     Weights base;float absolute{};bool hasTime=false;
     std::map<std::string,int> automatic; // Provenance for inherited control.txt signals only.
     FaceValues signals{};FaceMask available{};bool face{};
+    std::array<float,2> blinkPeaks{};
     unsigned motion=UINT_MAX;float frame{};
     RowId previewRow{};float preview=0;
+};
+// Local UI only. Keep a trailing second of maxima at worker frequency rather
+// than sampling at the panel timer. Never feed these values into a pose.
+struct BlinkMeter {
+    std::deque<std::pair<uint64_t,float>> eyes[2];
+    uint64_t generation{},revision{};
+    void sample(InputPose& input,uint64_t tick,uint64_t rig,uint64_t rev){
+        const bool live=input.face&&input.mode=="auto";
+        for(int i=0;i<2;++i){
+            auto& q=eyes[i];
+            const bool valid=live&&input.available[BlinkL+i];
+            if(!valid||rig!=generation||rev!=revision)q.clear();
+            input.blinkPeaks[i]=0;
+            if(!valid)continue;
+            const float value=input.signals[BlinkL+i];
+            while(!q.empty()&&tick-q.front().first>=1000)q.pop_front();
+            while(!q.empty()&&q.back().second<=value)q.pop_back();
+            q.emplace_back(tick,value);
+            input.blinkPeaks[i]=q.front().second;
+        }
+        generation=rig;revision=rev;
+    }
 };
 inline float tongueWeight(const InputPose& input,const RowSettings* edit,const RowId& row){
     if(input.mode!="auto"||!edit)return 0;

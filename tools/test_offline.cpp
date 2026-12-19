@@ -654,7 +654,45 @@ void upwardGazeTest() {
     std::cout << "PASS upward gaze plus authored rest, 16 profiles, 21 mappings, custom and manual ranges\n";
 }
 
+void blinkTest(const fs::path& out){
+    for(int n=0;n<=1000;++n){
+        const float v=float(n)/1000;
+        check(blinkResponse(v,100)==v,"legacy blink");
+        check(blinkResponse(v,50)==v*.5f,"weaker blink");
+        check(blinkResponse(v,300)>=v&&blinkResponse(v,300)<=1,"bounded blink");
+        if(n<=200)check(blinkResponse(v,300)==v,"slight squint");
+    }
+    check(blinkResponse(.476f,300)==1&&blinkResponse(.581f,300)==1,"full blink");
+    check(blinkResponse(.39259f,425)==1&&blinkResponse(.2f,blinkMax)==.2f,"asymmetric weak blink");
+    const auto file=out/L"blink-profile.txt";
+    Profile p;
+    p.setBlink("mmd",300);p.setBlink("shinano",70);
+    saveProfile(p,file);auto loaded=readProfile(file);
+    check(loaded.blink==p.blink&&loaded.blinkPercent()==100,"blink persistence and scope");
+    loaded.blinkScope="mmd";check(loaded.blinkPercent()==300,"active adjustment");
+    loaded.setBlink("mmd",100);check(loaded.blinkPercent()==100,"blink reset");
+    loaded.blinkScope="shinano";check(loaded.blinkPercent()==70,"other role");
+    loaded.setBlink("shinano",100);saveProfile(loaded,file);
+    std::string line;std::ifstream saved(file);std::getline(saved,line);
+    check(line=="WorldShapeKeys 2"&&readProfile(file).blink.empty(),"legacy save after reset");saved.close();
+    for(auto value:{"49","451","nan"}){
+        std::ofstream(file)<<"WorldShapeKeys 3\nblink \"mmd\" "<<value<<"\n";
+        bool failed=false;try{readProfile(file);}catch(const std::exception&){failed=true;}
+        check(failed,"invalid blink profile accepted");
+    }
+    BlinkMeter meter;InputPose in;in.mode="auto";in.face=true;in.available.set();
+    in.signals[BlinkL]=1;meter.sample(in,100,1,2);
+    in.signals[BlinkL]=0;in.signals[BlinkR]=.5f;meter.sample(in,125,1,2);
+    check(in.blinkPeaks[0]==1&&in.blinkPeaks[1]==.5f&&in.signals[BlinkL]==0,"blink peak isolation");
+    in.signals[BlinkR]=0;meter.sample(in,1100,1,2);
+    check(in.blinkPeaks[0]==0&&in.blinkPeaks[1]==.5f,"peak expiry");
+    meter.sample(in,1110,2,2);check(in.blinkPeaks[1]==0,"new face peaks");
+    in.signals[BlinkR]=1;meter.sample(in,1120,2,2);in.signals[BlinkR]=0;
+    meter.sample(in,1130,2,3);check(in.blinkPeaks[1]==0,"new profile peaks");
+    std::cout<<"PASS automatic blink, per-role persistence, reset, individual peaks and invalid settings\n";
+}
 void profileTest(const fs::path& out) {
+    blinkTest(out);
     namespace c = catalog;
     check(std::size(c::templates)==17, "unexpected profile count");
     const int shinano=c::templateIndex("shinano");

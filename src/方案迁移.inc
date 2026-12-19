@@ -79,6 +79,7 @@ inline Profile outfitDefaults(const Profile& saved,const Outfit& outfit,const Co
         }
     }
     int choice=outfit.defaultChoice(effective);
+    effective.blinkScope=choice>=0?catalog::templates[choice].id:(choice==-2?"@mixed":"@custom");
     if(choice<0)return effective;
     for(const auto& row:outfit.rows){
         if(!row.matches[choice].score())continue;
