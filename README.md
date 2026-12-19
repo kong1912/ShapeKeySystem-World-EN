@@ -2,15 +2,15 @@
 
 让外观 MOD 自带的形态键跟随猎人的表情。角色眨眼、说话、转动视线时，插件会把游戏里的面部动作映射到模型上。你也可以单独调一个键，打开表情镜，从正面看效果。
 
-**正式版 1.0.5**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.5/ShapeKeySystem-World-v1.0.5.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
+**正式版 1.0.6**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.0.6/ShapeKeySystem-World-v1.0.6.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
 
-**1.0.5 改善了 NPC 换装联动。** 只换不带形态键的部件时，其他部件的组合权重和渐变可以继续保持。特殊 NPC 缺少脸部输入时，仍可控制经过验证的独立装备形态键。
+**1.0.6 支持在基础捏脸上叠加自动表情。** 角色做完表情后，会回到外观作者在 Blender 里设置的样子。默认抬眼会根据瞳孔的初始位置调整上移幅度。
 
 从「捏脸」选择角色、搜索中文键名并试调，再到「键组」组合多个键。还可以设置条件规则、编辑动画、配置驱动、接入面捕和管理预设。详见[面板与预设示例](sdk/组合编辑.md)和[插件接入说明](sdk/接入说明.md)。
 
 适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader 和 DirectX 12。
 
-> **需要配套的外观 MOD。** 1.0.5 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
+> **需要配套的外观 MOD。** 1.0.6 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
 
 <p align="center">
   <img src="docs/images/panel.png" width="69%" alt="形态键面板中选中眼部和左眼闭合键">
@@ -24,7 +24,7 @@
 ### 1. 安装和打开
 
 1. 安装适用于当前游戏版本的 Stracker's Loader 及其前置，在游戏选项中开启 DX12。
-2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.0.5.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
+2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.0.6.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
 3. 按外观作者的说明安装带形态键的 MOD。在游戏里穿上对应外观，选档预览或进入据点后观察表情。使用内置方案时通常无需打开面板或保存设置。
 
 | 安装情况 | 打开面板 |
@@ -76,13 +76,15 @@ Hub 为可选项。接入后只由平台管理开关，形态键插件不会额�
 
 ## 使用方法（MOD 作者）
 
-> **主分支开发版**会在 Blender 导出的基础捏脸上叠加自动表情。一个微笑键在 Blender 里设为 0.3，角色放松时保留 0.3，半幅微笑时为 0.65。详见[基础捏脸与自动表情](docs/MHWKEYS.md#基础捏脸与自动表情)。已发布的 1.0.5 安装包未包含此改动。
+> **保留基础表情**　把微笑键设为 0.3 并导出后，角色放松时保留 0.3，半幅微笑时为 0.65。只要模型已保存基础权重，就无需重新导出。详见[基础捏脸与自动表情](docs/MHWKEYS.md#基础捏脸与自动表情)。
 
 - 准备带 MHWKEYS v1 或 v2 的 MOD3 v237，核对最终网格顺序、顶点数、索引和键名。插件支持相对键、绝对键、遮罩和稀疏顶点位移。详见[模型数据格式与验证](docs/MHWKEYS.md)。
 - 先在游戏里测试单键，再选角色方案检查左右眼、口型和视线。共内置 17 组方案，含 Shinano、Airi、Manuka、Maya、ARKit 52、MMD 等。完整列表和按时间或动作驱动的方法见[角色适配与控制文件](发布/使用说明.md#角色适配与控制文件)。
 - 外观和插件可分别更新。建议在自己的 MOD 说明里注明适用的套装、必需部位、推荐方案和插件[正式发布页](https://github.com/moon135246/ShapeKeySystem-World/releases/latest)，避免覆盖玩家已有的个人设置。
 
 ## 更新日志
+
+**1.0.6 · 2026-12-19**　自动表情保留模型的基础捏脸，抬眼幅度计入已有的上视权重，面板与表情镜同步显示实际键值。
 
 **1.0.5 · 2026-12-16**　修复 NPC 更换无键部件时的权重回落，支持 `npc002` 与 `npc2` 等效匹配，并向联动插件提供缺少脸部输入时的装备控制状态。
 
