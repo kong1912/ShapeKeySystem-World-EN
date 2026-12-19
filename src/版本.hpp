@@ -1,2 +1,2 @@
 #pragma once
-#define SKS_VERSION "1.0.7"
+#define SKS_VERSION "1.0.8"
