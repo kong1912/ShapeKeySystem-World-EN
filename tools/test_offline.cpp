@@ -253,9 +253,13 @@ void templateRestTest(){
             for(int i=0;i<SignalCount;++i){
                 const bool up=i==GazeUp||i==EyePitchPosL||i==EyePitchPosR;
                 in.signals={};in.signals[i]=up?.33f:.73f;
+                const bool detail=row.character=="mizuki"&&(ch==HalfL||ch==HalfR||ch==SquintL||ch==SquintR);
+                if(detail)
+                    in.signals[BlinkL]=in.signals[BlinkR]=1; // leave room for lid detail
                 const float s=signalValue(ch,in,.52f).value_or(0.f);
                 if(!s)continue;
-                const float expected=up?.3f+.12f*s/.42f:.3f+.7f*s;
+                // A full blink releases the authored half/squint rest.
+                const float expected=detail?s:up?.3f+.12f*s/.42f:.3f+.7f*s;
                 check(std::abs(automatic(.52f)-expected)<1e-6f,"template gain");
                 key.value=0;check(automatic(.52f)==s,"changed zero rest");
                 key.value=.3f;active=true;break;
@@ -716,11 +720,44 @@ void mizukiTest(const fs::path& out){
     check(resolvePose(mixed,&row,{},0,&mesh).weights.at(mesh.keys[1].name)==0,"Mizuki lid rest release");
     mixed.signals={};
     check(resolvePose(mixed,&row,{},0,&mesh).weights.at(mesh.keys[1].name)==.3f,"Mizuki lid rest return");
+    mixed.signals[BlinkL]=.7986f;mixed.signals[JoyL]=.7536f;mixed.signals[HalfL]=.6332f;
+    mixed.signals[BlinkR]=mixed.signals[JoyR]=.898f;
+    mixed.signals[HalfR]=.3664f;mixed.signals[SquintR]=.0807f;mixed.signals[E]=1;
+    auto driven=resolvePose(mixed,&row,{});
+    check(std::abs(driven.weights.at("narrow_____薄目__L")-.045f/.29f)<1e-6f&&
+          driven.weights.at("joy_____笑い__L")==.7536f&&driven.weights.at("narrow_____薄目__R")==0&&
+          driven.weights.at("eyelid_lower_up_____下瞼_上__R")==0,"Mizuki asymmetric joy with lid detail");
+    Mesh face{};face.relative=true;face.keys.resize(1);
+    for(auto& [name,ch]:row.bindings){
+        auto& k=face.keys.emplace_back();k.name=name;k.high=1;k.rows.push_back({0,{0,1,0}});
+    }
+    auto hud=mirrorMeters(face,&row,{});
+    auto meter=[&](int i){return hud[i].read(driven.weights,driven.enabled);};
+    check(std::abs(meter(0)-.7986f)<1e-6f&&std::abs(meter(1)-.898f)<1e-6f&&
+          std::abs(meter(2)-.813f)<1e-6f,"Mizuki combined expression meters");
+    auto empty=face;for(auto& k:empty.keys)k.rows.clear();
+    auto shadow=mirrorMeters(empty,&row,{});
+    for(int i=0;i<3;++i)check(hud[i].support>shadow[i].support,"face over empty duplicate");
+    driven.weights["mouth_e_____え"]=0;driven.weights["mouth_o_____お"]=1;
+    check(std::abs(meter(2)-.887f)<1e-6f,"meter reads final overrides");
+    auto ref=c::templates[c::templateIndex("shinano")];
+    std::vector<std::string_view> sn;
+    for(int i=ref.first;i<ref.first+ref.count;++i)sn.push_back(c::rules[i].name);
+    RowSettings shinano;
+    applyCharacter(shinano,c::matchNames(sn),c::templateIndex("shinano"),{});
+    Mesh other{};other.relative=true;other.keys.resize(1);
+    for(auto name:sn){auto& k=other.keys.emplace_back();k.name=name;k.high=1;}
+    auto benchmark=mirrorMeters(other,&shinano,{});
+    Weights live{{"eye_halfclose_L",.5f},{"eye_joy_L",.6f},{"eye_close_R",1.f},{"mouth_e1",1.f}};
+    check(std::abs(benchmark[0].read(live,{})-.635f)<1e-6f&&benchmark[1].read(live,{})==1&&
+          std::abs(benchmark[2].read(live,{})-.473f)<1e-6f,"Shinano final expression meters");
+    auto single=row;single.bindings.erase("close_____まばたき__L");
+    check(resolvePose(mixed,&single,{}).weights.at("narrow_____薄目__L")==.6332f,"independent half lid without blink");
     profile.blinkScope="mizuki";profile.setBlink("mizuki",150);
     check(std::abs(pose(.5f,0,0).at("close_____まばたき__L")-blinkResponse(.5f,150))<1e-6f,"Mizuki gain once");
     row.manual["close_____まばたき__L"]=0;
     check(pose(1,0,0).at("close_____まばたき__L")==0,"Mizuki manual zero");
-    std::cout<<"PASS Mizuki 41, MMD switch, case, gaze alias, wink, joy, gain, jaw, trimmed mesh, rest, save and manual zero\n";
+    std::cout<<"PASS Mizuki 41, MMD switch, case, gaze alias, wink, joy, gain, jaw, trimmed mesh, rest, save, manual zero and composite meters\n";
 }
 
 void blinkTest(const fs::path& out){

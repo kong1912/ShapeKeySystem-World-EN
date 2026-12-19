@@ -13,9 +13,13 @@ inline int compensatedChannel(int f){
 // Mizuki's joy key closes the eye by itself. Upper and lower lid displacements
 // together give ~29% for narrow and ~10.5% for lower-up relative to a blink.
 // These inputs already include the player's blink setting.
+inline constexpr float mizukiHalf=.29f, mizukiSquint=.105f;
+inline float mizukiDetail(const FaceValues& s,int side){
+    return mizukiHalf*s[HalfL+side]+mizukiSquint*s[SquintL+side];
+}
 inline float mizukiClosure(const FaceValues& s,int side){
     const float blink=s[BlinkL+side];
-    return std::clamp(blink-s[JoyL+side]-.29f*s[HalfL+side]-.105f*s[SquintL+side],0.f,1.f);
+    return std::clamp(blink-s[JoyL+side]-mizukiDetail(s,side),0.f,1.f);
 }
 inline float formulaValue(int id,const FaceValues& s){
     switch(id){

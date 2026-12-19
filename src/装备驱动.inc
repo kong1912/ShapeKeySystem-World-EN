@@ -165,7 +165,7 @@ struct Runtime : Driver {
             std::vector<mirror::KeyedMesh> layout;
             std::vector<mirror::ShapePose> shapes;
             std::array<float,3> values{};
-            std::bitset<3> metered;
+            std::array<size_t,3> support{};
             bool manual=false;
             size_t vertices=0;
             for(unsigned i=0;i<parts.size();i++){
@@ -184,14 +184,14 @@ struct Runtime : Driver {
                     shapes.push_back({r.points,slot.epoch,audited[i]==&r?r.serial:0,r.shading});
                     auto it=profile.rows.find({p.id.path,m.ordinal});
                     if(it!=profile.rows.end()&&(!it->second.manual.empty()||!it->second.following.empty()||it->second.time))manual=true;
-                    if(!metered.all()&&m.relative){
+                    if(m.relative){
                         if(r.meterRevision!=revision){
-                            r.meters=expressionMeters(m,it==profile.rows.end()?nullptr:&it->second,config);
+                            r.meters=mirrorMeters(m,it==profile.rows.end()?nullptr:&it->second,config);
                             r.meterRevision=revision;
                         }
-                        for(size_t j=0;j<values.size();++j)if(!metered[j]&&r.meters[j]){
-                            values[j]=r.off?0.f:effectiveWeight(*r.meters[j],r.previous,&r.enabled);
-                            metered.set(j);
+                        for(size_t j=0;j<values.size();++j)if(r.meters[j].support>support[j]){
+                            support[j]=r.meters[j].support;
+                            values[j]=r.off?0.f:r.meters[j].read(r.previous,r.enabled);
                         }
                     }
                 }
@@ -204,7 +204,8 @@ struct Runtime : Driver {
             using M=mirror::Mode;
             auto mode=shapes.empty()?M::Waiting:input.mode=="off"?M::Paused:(manual||input.mode=="manual")?M::Manual:
                 input.mode!="auto"?M::Motion:input.face?M::Automatic:M::Waiting;
-            reflection.push(*channel,std::move(shapes),metered.all()?&values:nullptr,generation,revision,mode,std::move(body));
+            const bool metered=std::ranges::all_of(support,[](size_t n){return n!=0;});
+            reflection.push(*channel,std::move(shapes),metered?&values:nullptr,generation,revision,mode,std::move(body));
         }catch(...){channel->latest.store({});}
     }
     std::list<Snapshot> recent;

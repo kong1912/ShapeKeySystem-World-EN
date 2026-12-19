@@ -1,5 +1,6 @@
 #pragma once
 #include "自动表情权重.hpp"
+#include "镜窗读数.hpp"
 #include "装备名称.hpp"
 #include "同名形态键.hpp"
 #include "键名库.hpp"
@@ -173,26 +174,59 @@ inline float tongueWeight(const InputPose& input,const RowSettings* edit,const R
     }
     return v;
 }
-inline std::optional<float> signalValue(int ch,const InputPose& input,float tongue,const RowSettings* row=nullptr){
-    if(ch==TongueCue)return tongue;
-    if(ch>=catalog::ruleBase){
-        int f=catalog::rules[ch-catalog::ruleBase].formula;
-        if(!input.face||!catalog::formulaReady(f,input.available))return {};
-        // A trimmed export may omit the smile lids or brow furrow. Subtract
-        // only layers that can actually contribute on this particular mesh.
-        if(int primary=catalog::compensatedChannel(f);primary>=0&&row){
-            FaceValues layers{};
-            layers[primary]=input.signals[primary];
-            for(const auto& [name,source]:row->bindings){
-                int axis=catalog::layerChannel(source);
-                if(axis>=0&&input.available[axis]&&!row->suppressed.contains(name))
-                    layers[axis]=input.signals[axis];
+// Compute the contributions on this mesh once. A shared signal may drive
+// different layers on another mesh. Never rescale the actor's raw input.
+struct RowSignals {
+    const InputPose& input;
+    const RowSettings* row;
+    std::optional<FaceValues> bound;
+    std::array<bool,2> closure{};
+    const FaceValues& layers(){
+        if(bound)return *bound;
+        auto& v=bound.emplace();
+        for(const auto& [name,source]:row->bindings){
+            if(row->suppressed.contains(name))continue;
+            int axis=catalog::layerChannel(source);
+            if(axis>=0&&input.available[axis])v[axis]=input.signals[axis];
+            if(source>=catalog::ruleBase&&size_t(source-catalog::ruleBase)<std::size(catalog::rules)){
+                const int f=catalog::rules[source-catalog::ruleBase].formula;
+                if(f==catalog::mizukiCloseL||f==catalog::mizukiCloseR)
+                    closure[f-catalog::mizukiCloseL]=true;
             }
-            return catalog::formulaValue(f,layers);
         }
-        return catalog::formulaValue(f,input.signals);
-    }else if(ch>=0&&input.available[ch])return input.signals[ch];
-    return {};
+        for(int side=0;side<2;++side){
+            const int blink=BlinkL+side;
+            v[blink]=input.signals[blink];
+            v[BrowDownL+side]=input.signals[BrowDownL+side];
+            if(!closure[side]||!input.available[blink])continue;
+            // Joy can already close the entire eye. Give half and squint
+            // only the remaining excursion, preserving their relative mix.
+            const float room=std::max(0.f,v[blink]-v[JoyL+side]);
+            const float detail=catalog::mizukiDetail(v,side);
+            if(detail>room){
+                v[HalfL+side]*=room/detail;
+                v[SquintL+side]*=room/detail;
+            }
+        }
+        return v;
+    }
+    std::optional<float> value(int ch,float tongue){
+        if(ch==TongueCue)return tongue;
+        if(ch>=catalog::ruleBase){
+            if(size_t(ch-catalog::ruleBase)>=std::size(catalog::rules))return {};
+            int f=catalog::rules[ch-catalog::ruleBase].formula;
+            if(!input.face||!catalog::formulaReady(f,input.available))return {};
+            const auto& s=row&&catalog::compensatedChannel(f)>=0?layers():input.signals;
+            return catalog::formulaValue(f,s);
+        }
+        if(ch<0||ch>=SignalCount||!input.available[ch])return {};
+        if(row&&row->character=="mizuki"&&(ch==HalfL||ch==HalfR||ch==SquintL||ch==SquintR))
+            return layers()[ch];
+        return input.signals[ch];
+    }
+};
+inline std::optional<float> signalValue(int ch,const InputPose& input,float tongue,const RowSettings* row=nullptr){
+    return RowSignals{input,row,{}}.value(ch,tongue);
 }
 // The mirror reports final key weights, not the source signal. Resolve the
 // three meters once per outfit/profile revision, including aliases and split LODs.
@@ -214,6 +248,7 @@ inline MeterKeys expressionMeters(const Mesh& mesh,const RowSettings* row,const 
     // meters, but an independent eye takes precedence over a shared channel.
     auto responds=[](int ch,FaceSignal signal){
         if(ch<catalog::ruleBase)return ch==signal;
+        if(size_t(ch-catalog::ruleBase)>=std::size(catalog::rules))return false;
         FaceValues probe{};probe[signal]=1;
         return catalog::formulaValue(catalog::rules[ch-catalog::ruleBase].formula,probe)>0;
     };
@@ -237,6 +272,32 @@ inline MeterKeys expressionMeters(const Mesh& mesh,const RowSettings* row,const 
     auto fallback=legacyMeters(mesh);
     for(size_t i=0;i<3;++i)if(!keys[i])keys[i]=fallback[i];
     return keys;
+}
+inline MirrorMeters mirrorMeters(const Mesh& mesh,const RowSettings* row,const Control& control){
+    MirrorMeters out{};
+    const auto keys=expressionMeters(mesh,row,control);
+    for(size_t j=0;j<keys.size();++j)if(keys[j])out[j].add(0,*keys[j],1);
+    if(!mesh.relative||!row)return out;
+    const bool mizuki=row->character=="mizuki";
+    if(!mizuki&&row->character!="shinano")return out;
+    // Relative change in the central lip gap vs A, measured on each base
+    // mesh. This estimates visible opening, not speech or the raw jaw axis.
+    const std::array<float,4> lips=mizuki?std::array{.283f,.710f,.813f,.887f}:
+                                         std::array{.413f,.544f,.473f,.808f};
+    for(size_t i=1;i<mesh.keys.size();++i){
+        const auto& k=mesh.keys[i];
+        auto it=row->bindings.find(k.name);
+        if(it==row->bindings.end()||row->suppressed.contains(k.name))continue;
+        const int axis=catalog::layerChannel(it->second);
+        for(int side=0;side<2;++side){
+            if(axis==JoyL+side)out[side].add(1,k,mizuki?1.f:.9f);
+            if(axis==HalfL+side)out[side].add(2,k,mizuki?catalog::mizukiHalf:.19f);
+            if(axis==SquintL+side)out[side].add(3,k,mizuki?catalog::mizukiSquint:.25f);
+        }
+        constexpr int vowels[]={IShape,U,E,O};
+        for(size_t j=0;j<lips.size();++j)if(axis==vowels[j])out[2].add(j+1,k,lips[j]);
+    }
+    return out;
 }
 inline int assignedTemplate(const RowSettings* row,const catalog::Matches& matches){
     if(!row)return -1;
@@ -275,6 +336,7 @@ inline RowPose resolvePose(const InputPose& input,const RowSettings* edit,const 
     for(const auto& [name,_]:input.base)out.enabled.insert(name);
     if(edit&&edit->time)out.time=*edit->time;
     if(input.mode=="auto"){
+        RowSignals signals{input,edit,{}};
         if(edit)for(const auto& [key,ch]:edit->bindings){
             if(auto it=control.manual.find(key);it!=control.manual.end()){
                 out.weights[key]=it->second;out.enabled.insert(key);
@@ -282,7 +344,7 @@ inline RowPose resolvePose(const InputPose& input,const RowSettings* edit,const 
             }
             out.weights.erase(key);out.enabled.erase(key);
             if(edit->suppressed.contains(key))continue;
-            if(auto v=signalValue(ch,input,tongue,edit)){out.weights[key]=*v;out.enabled.insert(key);}
+            if(auto v=signals.value(ch,tongue)){out.weights[key]=*v;out.enabled.insert(key);}
         }
         // The same input may drive several meshes with different rest values.
         // Never bake a mesh's offset into the shared input, profile or leases.
