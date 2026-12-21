@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-only
 // Synthetic inputs only. No game process, loader, game files or GPU required.
 #define NOMINMAX
 #define SKS_EYE_TEST

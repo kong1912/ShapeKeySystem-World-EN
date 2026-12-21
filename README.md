@@ -118,4 +118,4 @@ Hub 为可选项。接入后只由平台管理开关，形态键插件不会额�
 
 - [构建与打包](docs/BUILD.md) · [代码导览](docs/ARCHITECTURE.md) · [验证范围](docs/VALIDATION.md) · [逐文件 SHA-256](发布/SHA256.txt)
 - [提交问题](https://github.com/moon135246/ShapeKeySystem-World/issues)时请提供游戏版本、插件版本、套装编号、网格名和复现步骤。附日志前请遮掉本机路径、角色名和账号信息。
-- 作者为 **明月别枝(moon)**。原创代码和文档采用 [MIT 许可](LICENSE)。美术、兼容数据及第三方组件的范围见[许可说明](LICENSE_STATUS.md)和[第三方署名](THIRD_PARTY_NOTICES.md)。
+- 作者为 **明月别枝(moon)**。原创代码和文档采用 [GPL-3.0-only](LICENSE)（仅限 GNU GPL 第 3 版）。美术、兼容数据及第三方组件的范围见[许可说明](LICENSE_STATUS.md)和[第三方署名](THIRD_PARTY_NOTICES.md)。
