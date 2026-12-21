@@ -1,6 +1,7 @@
 #pragma once
 #include "世界装备接口.hpp"
 #include "绘制寿命.hpp"
+#include "设备归属.hpp"
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -34,6 +35,7 @@ struct Route {
     uintptr_t rows{};
     UINT64 indexAddress{},output{};
     ID3D12CommandQueue* queue{}; // identity only, never dereferenced
+    std::shared_ptr<const DeviceOwners> devices;
     std::shared_ptr<Bindings> bindings;
     FacePose::Identity face{};
     LocalSeat seat{};
@@ -41,7 +43,7 @@ struct Route {
         return slot==b.slot&&ordinal==b.ordinal&&first==b.first&&count==b.count&&base==b.base&&
             stride==b.stride&&bytes==b.bytes&&stream==b.stream&&rowCount==b.rowCount&&
             indexBytes==b.indexBytes&&rows==b.rows&&indexAddress==b.indexAddress&&
-            seat==b.seat&&face.sameRig(b.face)&&bindings==b.bindings&&queue==b.queue&&output==b.output&&sameResource(id,b.id);
+            seat==b.seat&&face.sameRig(b.face)&&bindings==b.bindings&&devices==b.devices&&queue==b.queue&&output==b.output&&sameResource(id,b.id);
     }
 };
 using Routes=std::vector<Route>;

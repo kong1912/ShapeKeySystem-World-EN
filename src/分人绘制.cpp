@@ -15,6 +15,7 @@ struct Hooks {safetyhook::MidHook begin,end;};
 bool installed=false;
 std::atomic<uint64_t> pending{},heartbeat{},indicesSeen{},draws{},bound{},restored{},skipped{};
 std::atomic<std::shared_ptr<const Routes>> active;
+std::atomic<uint64_t> rejectedDevice{},mhwssLists{},otherLists{};
 struct Restore {
     ID3D12GraphicsCommandList* list{};
     D3D12_VERTEX_BUFFER_VIEW view{};
@@ -91,6 +92,19 @@ void before(safetyhook::Context& ctx){
        !pending.load(std::memory_order_acquire)||active.load(std::memory_order_acquire)!=plan){
         ++skipped;return;
     }
+    // Verify the actual list used by this draw, without unwrapping it.
+    // Never retain it beyond its existing draw/restore pair.
+    if(!route->devices||route->devices->match(list)==DeviceOwners::Match::None){
+        ++rejectedDevice;++skipped;return;
+    }
+    if(route->devices->mhwss){
+        thread_local const void* previousTable=nullptr;
+        thread_local bool wrapped=false;
+        const void* table=nullptr;std::memcpy(&table,list,sizeof(table));
+        if(previousTable!=table){previousTable=table;wrapped=route->devices->wrapped(list);}
+        (wrapped?mhwssLists:otherLists).fetch_add(1,std::memory_order_relaxed);
+    }
+    if(route->queue!=queueIdentity()||active.load(std::memory_order_acquire)!=plan){++skipped;return;}
     saved={list,d.stream,ctx.rdi,route->bindings,route->bindings?route->bindings->submitted.load(std::memory_order_acquire):0};
     if(saved.binding&&saved.binding->use)saved.binding->use->begin();
     list->IASetVertexBuffers(0,1,&view);
@@ -167,7 +181,8 @@ void publish(const Routes& next){
 std::string report(){
     std::string s=std::string("instances enabled=")+(installed?"1":"0")+" index="+std::to_string(indicesSeen.load())+
         " matched="+std::to_string(draws.load())+" bound="+std::to_string(bound.load())+" restored="+std::to_string(restored.load())+
-        " skipped="+std::to_string(skipped.load());
+        " skipped="+std::to_string(skipped.load())+" listDeviceRejected="+std::to_string(rejectedDevice.load())+
+        " mhwssLists="+std::to_string(mhwssLists.load())+" otherLists="+std::to_string(otherLists.load());
     return s;
 }
 }

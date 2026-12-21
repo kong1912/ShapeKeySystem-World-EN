@@ -236,8 +236,7 @@ struct Runtime : Driver {
     uint64_t writes=0,frames=0,submits=0,readbacks=0,cpuUs=0,gpuUs=0;
 
     bool queueCurrent(){
-        ComPtr<ID3D12CommandQueue> q;q.Attach(renderQueue());
-        return q&&q.Get()==gpu.queue.Get()&&gpu.device&&SUCCEEDED(gpu.device->GetDeviceRemovedReason());
+        return gpu.queue&&queueIdentity()==gpu.queue.Get()&&gpu.device&&SUCCEEDED(gpu.device->GetDeviceRemovedReason());
     }
     bool valid(unsigned i,const Part& p){
         return generation==p.generation&&stillEquipped(i,p.id)&&queueCurrent();
@@ -286,7 +285,11 @@ struct Runtime : Driver {
         try{
             gpu.queue.Attach(renderQueue());check(bool(gpu.queue),"queue not ready");
             gpu.open();++generation;deviceRetry.clear();
-            log("connected to World 421810 DX12 game queue generation="+std::to_string(generation));
+            log("connected to World 421810 DX12 game queue generation="+std::to_string(generation)+
+                " deviceSplit="+std::to_string(!DeviceOwners::same(gpu.device.Get(),gpu.owners->childDevice.Get()))+
+                " mhwss_queue="+std::to_string(gpu.owners->wrapped(gpu.queue.Get()))+
+                " mhwss_device="+std::to_string(gpu.owners->wrapped(gpu.device.Get()))+
+                " mhwss_copy_list="+std::to_string(gpu.owners->wrapped(gpu.state->commands.Get())));
             return true;
         }catch(const std::exception& ex){
             if(!deviceRetry.failures)log(ex.what());
@@ -373,8 +376,11 @@ struct Runtime : Driver {
             check(desc.Dimension==D3D12_RESOURCE_DIMENSION_BUFFER&&vb->GetGPUVirtualAddress()==e.va&&desc.Width>=e.size,"vertex resource mismatch");
             D3D12_HEAP_PROPERTIES heap{};D3D12_HEAP_FLAGS flags{};
             dx(vb->GetHeapProperties(&heap,&flags),"vertex heap");check(heap.Type==D3D12_HEAP_TYPE_DEFAULT,"unsupported vertex heap");
-            ComPtr<ID3D12Device> dev;dx(vb->GetDevice(IID_PPV_ARGS(&dev)),"vertex device");
-            check(dev.Get()==gpu.device.Get(),"different render device");
+            const auto owner=gpu.owners->match(vb.Get());
+            check(owner!=DeviceOwners::Match::None,"different render device");
+            if(gpu.owners->mhwss||owner==DeviceOwners::Match::Child)
+                log("vertex slot="+std::to_string(index)+" device="+(owner==DeviceOwners::Match::Child?"readback":"queue")+
+                    " mhwss_vb="+std::to_string(gpu.owners->wrapped(vb.Get())));
             if(resume){
                 // Recheck the one saved neutral image once, not once per retry.
                 for(auto& row:candidate.rows){
@@ -422,7 +428,7 @@ struct Runtime : Driver {
                 for(auto& row:candidate.rows){
                     instance::Route route;
                     check(instance::identify(route,e,index,*row.mesh,owned->GetGPUVirtualAddress()),"ambiguous instance geometry");
-                    route.queue=gpu.queue.Get();
+                    route.queue=gpu.queue.Get();route.devices=gpu.owners;
                     route.bindings=std::make_shared<instance::Bindings>();route.bindings->use=lease;
                     if(subject.peer())candidate.pairs.emplace_back();
                     candidate.routes.push_back(route);

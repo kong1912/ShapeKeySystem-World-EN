@@ -4,6 +4,7 @@
 #include <memory>
 #include "形态模型.hpp"
 #include "镜窗读数.hpp"
+#include "设备归属.hpp"
 
 namespace sks {
 using Microsoft::WRL::ComPtr;
@@ -39,6 +40,7 @@ struct Flight {
 struct Transfer {
     ComPtr<ID3D12CommandQueue> queue;
     ComPtr<ID3D12Device> device;
+    std::shared_ptr<const DeviceOwners> owners;
     std::unique_ptr<Flight> state;
     bool broken=false;
 #ifdef SKS_FAULT_TEST
@@ -50,18 +52,30 @@ struct Transfer {
     }
     bool reset(){
         if(state&&!state->retire())return false;
-        state.reset();queue.Reset();device.Reset();broken=false;return true;
+        state.reset();owners.reset();queue.Reset();device.Reset();broken=false;return true;
     }
     void open() {
         check(!state&&queue,"queue unavailable");
         auto x=std::make_unique<Flight>();check(x->event,"GPU event");x->queue=queue;
-        dx(queue->GetDevice(IID_PPV_ARGS(&device)),"queue device");x->device=device;
+        device=DeviceOwners::owner(queue.Get());check(bool(device),"queue device unavailable");x->device=device;
         dx(device->GetDeviceRemovedReason(),"device unavailable");
         check(queue->GetDesc().Type==D3D12_COMMAND_LIST_TYPE_DIRECT,"game queue is not DIRECT");
         dx(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&x->fence)),"fence");
         dx(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&x->allocator)),"allocator");
         dx(device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,x->allocator.Get(),nullptr,IID_PPV_ARGS(&x->commands)),"list");
-        dx(x->commands->Close(),"close");state=std::move(x);
+        check(x->fence&&x->allocator&&x->commands,"null transfer object");
+        dx(x->commands->Close(),"close");
+        auto ids=std::make_shared<DeviceOwners>();
+        ids->queueDevice=device;
+        ids->mhwss=GetModuleHandleW(L"MHWSS.dll");
+        // A CPU-only identity query, once per queue generation. No Map,
+        // submission, game resource access or probing of private proxy layouts.
+        auto witness=buffer(sizeof(UINT),D3D12_HEAP_TYPE_READBACK);
+        ids->childDevice=DeviceOwners::owner(witness.Get());
+        check(ids->childDevice&&SUCCEEDED(ids->childDevice->GetDeviceRemovedReason()),"readback device unavailable");
+        for(ID3D12DeviceChild* obj:std::array<ID3D12DeviceChild*,3>{x->allocator.Get(),x->fence.Get(),x->commands.Get()})
+            check(ids->match(obj)!=DeviceOwners::Match::None,"different transfer device");
+        owners=std::move(ids);state=std::move(x);
     }
     ComPtr<ID3D12Resource> buffer(size_t size,D3D12_HEAP_TYPE type) {
         D3D12_HEAP_PROPERTIES heap{};heap.Type=type;heap.CreationNodeMask=heap.VisibleNodeMask=1;
@@ -71,6 +85,7 @@ struct Transfer {
             type==D3D12_HEAP_TYPE_DEFAULT?D3D12_RESOURCE_STATE_COMMON:D3D12_RESOURCE_STATE_COPY_DEST;
         ComPtr<ID3D12Resource> result;
         dx(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,init,nullptr,IID_PPV_ARGS(&result)),"staging buffer");
+        check(result&&(!owners||owners->match(result.Get())!=DeviceOwners::Match::None),"different buffer device");
         return result;
     }
     template<class Valid> void batch(const std::vector<CopyOp>& ops,Valid valid){
@@ -122,7 +137,7 @@ struct Region {
         size_t n=mesh->neutral.size();
         Bytes result(n);void* raw=nullptr;D3D12_RANGE range{0,n};
         dx(readback->Map(0,&range,&raw),"readback map");
-        memcpy(result.data(),raw,n);
+        check(raw,"null readback map");memcpy(result.data(),raw,n);
 #ifdef SKS_FAULT_TEST
         if(ctx.injectRead){ctx.injectRead=false;result[0]^=1;}
 #endif
@@ -135,7 +150,7 @@ struct Region {
     Bytes read(Transfer& ctx,ID3D12Resource* vb){return checkedRead(ctx,vb,[]{return true;});}
     CopyOp stage(ID3D12Resource* vb,const Bytes& bytes){
         check(bytes.size()==mesh->neutral.size(),"invalid upload size");
-        void* raw=nullptr;D3D12_RANGE empty{};dx(upload->Map(0,&empty,&raw),"upload map");
+        void* raw=nullptr;D3D12_RANGE empty{};dx(upload->Map(0,&empty,&raw),"upload map");check(raw,"null upload map");
         memcpy(raw,bytes.data(),bytes.size());D3D12_RANGE range{0,bytes.size()};upload->Unmap(0,&range);
         return {vb,mesh->vertexOffset,upload,0,bytes.size()};
     }

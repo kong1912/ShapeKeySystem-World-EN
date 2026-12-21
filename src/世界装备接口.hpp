@@ -187,7 +187,12 @@ inline ID3D12CommandQueue* renderQueue(){
         auto queue=queueIdentity();
         ID3D12CommandQueue* result=nullptr;
         if(!queue||FAILED(queue->QueryInterface(IID_PPV_ARGS(&result))))return nullptr;
-        return result;
+        // Validate the interface but retain the exact renderer queue. A proxy
+        // may hand out a different interface for QI. Never submit on that alias.
+        if(!result)return nullptr;
+        if(result!=queue){queue->AddRef();result->Release();}
+        if(queue!=queueIdentity()){queue->Release();return nullptr;}
+        return queue;
     } __except(EXCEPTION_EXECUTE_HANDLER){return nullptr;}
 }
 inline bool nativeMotion(const ActorRef& owner,unsigned& id,float& frame) {
