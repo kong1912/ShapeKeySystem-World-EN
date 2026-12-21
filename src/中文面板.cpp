@@ -21,7 +21,7 @@ constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"
 constexpr const char* modes[]={"","auto","manual","play","motion","off"};
 enum Id {Slot=101,MeshBox,Search,Category,Keys,Slider,Source,Release,ApplyTemplate,Save,Mode,Status,Description,Value,KeyTitle,SourceLabel,Stats,SaveState,ClearSearch,Calibrate,PreviewTongue,MarkTongue,CharacterBox,Advanced,ModeLabel,ZoneBrow,ZoneEye,ZoneCheek,ZoneMouth,ClosePanel,LiveMode,MirrorButton,NetworkView,PrevHunter,NextHunter,
     PanelLight,PanelDark,MirrorLight,MirrorDark,NameMode,TabFace,TabSculpt,TabGroups,TabRules,TabAnimation,TabDrive,TabCapture,TabFiles,
-    BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,LastControl=BlinkDefault};
+    BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault,GainBox,LastControl=GainBox};
 platform::Registration registration;
 platform::Geometry geometry;
 HINSTANCE module{};
@@ -388,9 +388,11 @@ void refreshStatus(){
     caption(LiveMode,health.empty()?modeLabel:health);
     if(!expanded)return;
     if(diagnostic){refreshNetwork();return;}
-    const int pct=current->blinkPercent();
+    int region=std::clamp(sel(GainBox),0,int(GainCount)-1);
+    const int pct=current->percent(region);
     const bool hasRole=outfit&&!outfit->rows.empty()&&!current->blinkScope.empty();
-    caption(BlinkLabel,L"眨眼幅度 "+std::to_wstring(pct)+L"%");
+    caption(BlinkLabel,std::to_wstring(pct)+L"%");
+    EnableWindow(h(GainBox),hasRole);
     EnableWindow(h(BlinkScale),hasRole);
     EnableWindow(h(BlinkDefault),hasRole&&pct!=100);
     if(GetCapture()!=h(BlinkScale)&&SendMessageW(h(BlinkScale),TBM_GETPOS,0,0)!=pct)
@@ -399,7 +401,7 @@ void refreshStatus(){
         if(!live.face||!live.available[BlinkL+side])return L"—";
         return std::to_wstring(int(live.blinkPeaks[side]*100+.5f))+L"%";
     };
-    caption(BlinkPeak,L"近1秒峰值 左"+peak(0)+L" 右"+peak(1));
+    caption(BlinkPeak,region==GainBlink?L"峰值 左"+peak(0)+L" 右"+peak(1):L"自动表情 · 当前方案");
     std::wstring str=live.mode=="auto"?L"等待原生脸部信号":L"自动表情模式可查看原生信号";
     if(live.face){
         int ch=-1;
@@ -449,11 +451,13 @@ void syncMode(){
     const auto& active=current->mode;
     for(int i=0;i<6;++i)if(active==modes[i]){select(Mode,i);break;}
 }
-void adjustBlink(int value){
-    if(!expanded||diagnostic||!current||current->blinkScope.empty()||value==current->blinkPercent()
-       ||!IsWindowEnabled(h(BlinkScale))||value<blinkMin||value>blinkMax)return;
-    if(edit(false,[&](Profile& p){p.setBlink(current->blinkScope,value);})){
-        tell(value==100?L"眨眼幅度已恢复默认":L"仅调整当前方案的自动眨眼，保存后沿用");
+void adjustGain(int value){
+    int part=sel(GainBox);
+    if(part<0||part>=GainCount||cancelDrag)return;
+    if(!expanded||diagnostic||!current||current->blinkScope.empty()||value==current->percent(part)
+       ||!IsWindowEnabled(h(BlinkScale))||value<(part?0:blinkMin)||value>(part?gainMax:blinkMax))return;
+    if(edit(false,[&](Profile& p){p.setPercent(current->blinkScope,part,value);})){
+        tell(value==100?L"当前幅度已恢复默认":L"仅调整当前方案的自动表情，保存后沿用");
         InvalidateRect(h(BlinkScale),nullptr,FALSE);refreshStatus();
     }
 }
@@ -609,11 +613,16 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
     case WM_HSCROLL:
         if(ready&&reinterpret_cast<HWND>(lp)==h(Slider))changeWeight();
         if(ready&&lp&&reinterpret_cast<HWND>(lp)==h(BlinkScale))
-            adjustBlink(int(SendMessageW(h(BlinkScale),TBM_GETPOS,0,0)));
+            adjustGain(int(SendMessageW(h(BlinkScale),TBM_GETPOS,0,0)));
         return 0;
     case WM_COMMAND:{
         if(!ready||arranging)return 0;
         int id=LOWORD(wp),ev=HIWORD(wp);
+        if(id==GainBox&&ev==CBN_SELCHANGE){
+            bool blink=sel(GainBox)==GainBlink;
+            SendMessageW(h(BlinkScale),TBM_SETRANGE,TRUE,MAKELONG(blink?blinkMin:0,blink?blinkMax:gainMax));
+            refreshStatus();InvalidateRect(h(BlinkScale),nullptr,FALSE);
+        }
         if(id==CharacterBox&&ev==CBN_SELCHANGE)useTemplate(false);
         if(id==NameMode&&ev==BN_CLICKED){skin::appearance.cycleNames();fillKeys();}
         if(id==Category&&ev==CBN_SELCHANGE)fillKeys();
@@ -634,7 +643,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
             fillKeys();SendMessageW(h(Keys),LB_SETTOPINDEX,top,0);
         }
         if(id==Release&&ev==BN_CLICKED)release();
-        if(id==BlinkDefault&&ev==BN_CLICKED)adjustBlink(100);
+        if(id==BlinkDefault&&ev==BN_CLICKED)adjustGain(100);
         if(id==Source&&ev==CBN_SELCHANGE)setBinding();
         if(id==ApplyTemplate&&ev==BN_CLICKED)useTemplate(true);
         if(id>=TabFace&&id<=TabFiles&&ev==BN_CLICKED)showTab(id);
@@ -688,7 +697,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
 constexpr bool additionalControl(int id){
     switch(id){
     case Save:case PanelLight:case PanelDark:case MirrorLight:case MirrorDark:
-    case BlinkLabel:case BlinkScale:case BlinkPeak:case BlinkDefault:
+    case GainBox:case BlinkLabel:case BlinkScale:case BlinkPeak:case BlinkDefault:
     case SourceLabel:case ModeLabel:case Source:case Mode:case Stats:case Calibrate:case PreviewTongue:
     case MarkTongue:case NetworkView:case PrevHunter:case NextHunter:return true;
     default:return false;
@@ -763,12 +772,15 @@ void widgets(bool detailsOnly=false){
     button(PrevHunter,L"上一位",495,554,68,24);button(NextHunter,L"下一位",573,554,68,24);
     stat(L"",Stats,19,618,300);button(Calibrate,L"重采中性脸",544,610,97,27);
     button(PreviewTongue,L"试播伸舌",439,610,98,27);button(MarkTongue,L"记住动作帧",544,610,97,27);
-    stat(L"眨眼幅度",BlinkLabel,19,654,127);
-    child(TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,BlinkScale,147,649,190,25);
+    combo(GainBox,19,649,113);
+    for(auto label:{L"眨眼幅度",L"眉毛幅度",L"睁眼与眯眼",L"视线幅度",L"口型幅度",L"嘴角幅度"})add(GainBox,label);
+    select(GainBox,GainBlink);
+    stat(L"100%",BlinkLabel,137,654,49);
+    child(TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,BlinkScale,188,649,170,25);
     SendMessageW(h(BlinkScale),TBM_SETRANGE,TRUE,MAKELONG(blinkMin,blinkMax));
     SendMessageW(h(BlinkScale),TBM_SETPAGESIZE,0,10);
     SetWindowSubclass(h(BlinkScale),paintControl,1,0);
-    stat(L"",BlinkPeak,345,654,190);button(BlinkDefault,L"恢复默认",540,648,101,27);
+    stat(L"",BlinkPeak,365,654,170);button(BlinkDefault,L"恢复默认",540,648,101,27);
     button(PanelLight,L"主界面浅色",71,684,46,25);button(PanelDark,L"主界面深色",117,684,46,25);
     button(MirrorLight,L"表情镜浅色",237,684,46,25);button(MirrorDark,L"表情镜深色",283,684,46,25);
     button(Save,L"保存方案",540,683,101,27);
@@ -792,7 +804,7 @@ void advancedLayout(bool open){
         if(!embedded)SetWindowPos(h(NetworkView),nullptr,px(diagnostic?544:332),px(644),0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         ShowWindow(h(NetworkView),open?SW_SHOWNA:SW_HIDE);
         for(int id:{PrevHunter,NextHunter})ShowWindow(h(id),diagnostic?SW_SHOWNA:SW_HIDE);
-        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,Save,BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault})
+        for(int id:{SourceLabel,Source,ModeLabel,Mode,Stats,Calibrate,PreviewTongue,MarkTongue,PanelLight,PanelDark,MirrorLight,MirrorDark,Save,GainBox,BlinkLabel,BlinkScale,BlinkPeak,BlinkDefault})
             ShowWindow(h(id),open&&!diagnostic?SW_SHOWNA:SW_HIDE);
     }
     caption(Advanced,open?L"收起高级设置":L"展开高级设置");

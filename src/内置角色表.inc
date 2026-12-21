@@ -21,6 +21,7 @@ inline float mizukiClosure(const FaceValues& s,int side){
     const float blink=s[BlinkL+side];
     return std::clamp(blink-s[JoyL+side]-mizukiDetail(s,side),0.f,1.f);
 }
+#include "终末地表情.inc"
 inline float formulaValue(int id,const FaceValues& s){
     switch(id){
     case 0: return std::clamp(s[BrowUpL],0.f,1.f);
@@ -141,7 +142,7 @@ inline float formulaValue(int id,const FaceValues& s){
         const int side=id-mizukiDownL;
         return s[BrowDownL+side]*(1.f-.85f*s[BringL+side]);
     }
-    default: return 0;
+    default: return endfieldValue(id,s);
     }
 }
 inline bool formulaReady(int id,const FaceMask& ok){
@@ -257,7 +258,7 @@ inline bool formulaReady(int id,const FaceMask& ok){
     case mizukiCloseL: case mizukiCloseR: return ok[compensatedChannel(id)];
     case mizukiJoyL: case mizukiJoyR: return ok[BlinkL+(id-mizukiJoyL)]&&ok[JoyL+(id-mizukiJoyL)];
     case mizukiDownL: case mizukiDownR: return ok[compensatedChannel(id)];
-    default: return false;
+    default: return endfieldReady(id,ok);
     }
 }
 inline constexpr Rule rules[]={
@@ -864,8 +865,8 @@ inline constexpr Rule rules[]={
     {"mizuki", "down_____下__R", "brow", mizukiDownR, -1, L"右压眉"},
     {"mizuki", "Sad_____悲__L", "brow", -1, InnerUpL, L"左委屈眉"},
     {"mizuki", "Sad_____悲__R", "brow", -1, InnerUpR, L"右委屈眉"},
-    {"mizuki", "Anger_____怒__L", "brow", -1, BringL, L"左皱眉"},
-    {"mizuki", "Anger_____怒__R", "brow", -1, BringR, L"右皱眉"},
+    {"mizuki", "Anger_____怒__L", "brow", -1, BringL, L"左皱眉", true},
+    {"mizuki", "Anger_____怒__R", "brow", -1, BringR, L"右皱眉", true},
     {"mizuki", "surprised_____驚き__L", "brow", -1, BrowSurpL, L"左惊讶眉"},
     {"mizuki", "surprised_____驚き__R", "brow", -1, BrowSurpR, L"右惊讶眉"},
     {"mizuki", "close_____まばたき__L", "eye", mizukiCloseL, -1, L"左闭眼"},
@@ -899,6 +900,50 @@ inline constexpr Rule rules[]={
     {"mizuki", "mouth_narrow_____縮める__R", "mouth", -1, PurseR, L"右嘴角内收"},
     {"mizuki", "mouth_straight_____まっすぐ", "mouth", 64, -1, L"抿唇"},
     {"mizuki", "tang_1_____舌", "tongue", -1, TongueCue, L"伸舌"},
+    {"endfield", "browDownLeft", "brow", 34, -1},
+    {"endfield", "browDownRight", "brow", 35, -1},
+    {"endfield", "browInnerUp", "brow", 36, -1},
+    {"endfield", "BrowInnerUpLeft", "brow", 4, -1},
+    {"endfield", "BrowInnerUpRight", "brow", 5, -1},
+    {"endfield", "browOuterUpLeft", "brow", 0, -1},
+    {"endfield", "browOuterUpRight", "brow", 1, -1},
+    {"endfield", "eyeBlinkLeft", "eye", 8, -1},
+    {"endfield", "eyeBlinkRight", "eye", 9, -1},
+    {"endfield", "eyeWideLeft", "eye", efWideL, -1},
+    {"endfield", "eyeWideRight", "eye", efWideR, -1},
+    {"endfield", "eyeSquintLeft", "eye", efSquintL, -1},
+    {"endfield", "eyeSquintRight", "eye", efSquintR, -1},
+    {"endfield", "eyeLookUpLeft", "gaze", 37, -1},
+    {"endfield", "eyeLookDownLeft", "gaze", 38, -1},
+    {"endfield", "eyeLookInLeft", "gaze", 39, -1},
+    {"endfield", "eyeLookOutLeft", "gaze", 40, -1},
+    {"endfield", "eyeLookUpRight", "gaze", 41, -1},
+    {"endfield", "eyeLookDownRight", "gaze", 42, -1},
+    {"endfield", "eyeLookInRight", "gaze", 43, -1},
+    {"endfield", "eyeLookOutRight", "gaze", 44, -1},
+    {"endfield", "LookUpLeft", "gaze", 37, -1},
+    {"endfield", "LookDownLeft", "gaze", 38, -1},
+    {"endfield", "LookInLeft", "gaze", 39, -1},
+    {"endfield", "LookOutLeft", "gaze", 40, -1},
+    {"endfield", "LookUpRight", "gaze", 41, -1},
+    {"endfield", "LookDownRight", "gaze", 42, -1},
+    {"endfield", "LookInRight", "gaze", 43, -1},
+    {"endfield", "LookOutRight", "gaze", 44, -1},
+    {"endfield", "noseSneerLeft", "nose_cheek", efSneerL, -1},
+    {"endfield", "noseSneerRight", "nose_cheek", efSneerR, -1},
+    {"endfield", "cheekSquintLeft", "nose_cheek", efCheekL, -1},
+    {"endfield", "cheekSquintRight", "nose_cheek", efCheekR, -1},
+    {"endfield", "cheekPuff", "nose_cheek", efPuff, -1},
+    {"endfield", "CheekPuffLeft", "nose_cheek", efPuffL, -1},
+    {"endfield", "CheekPuffRight", "nose_cheek", efPuffR, -1},
+    {"endfield", "mouthSmileLeft", "mouth", efSmileL, -1},
+    {"endfield", "mouthSmileRight", "mouth", efSmileR, -1},
+    {"endfield", "mouthFrownLeft", "mouth", efFrownL, -1},
+    {"endfield", "mouthFrownRight", "mouth", efFrownR, -1},
+    {"endfield", "jawOpen", "jaw", efA, -1},
+    {"endfield", "ef_E", "mouth", efE, -1, L"终末地口型 E"},
+    {"endfield", "ef_I", "mouth", efI, -1, L"终末地口型 I"},
+    {"endfield", "ef_U", "mouth", efU, -1, L"终末地口型 U"},
 };
 inline constexpr Template templates[]={
     {"shinano", "Shinano（信浓）", 0, 42},
@@ -919,6 +964,7 @@ inline constexpr Template templates[]={
     {"repi", "Repi（レピ）", 536, 36},
     {"sairou", "sairou（犀楼）", 572, 25},
     {"mizuki", "Mizuki（瑞希）", 597, 41},
+    {"endfield", "Endfield（终末地）", 638, 44, 2, 3},
 };
 inline constexpr Alternative alternatives[]={
     {83, "EyeClosedLeft", 0},
@@ -1085,6 +1131,33 @@ inline constexpr Alternative alternatives[]={
     {487, "眉困り", 2},
     {488, "眉怒り", 1},
     {617, "瞳_上", 1},
+    {645, "EyeClosedLeft", 0},
+    {646, "EyeClosedRight", 0},
+    {638, "BrowLowererLeft", 0},
+    {639, "BrowLowererRight", 0},
+    {638, "BrowPinchLeft", 0},
+    {639, "BrowPinchRight", 0},
+    {674, "MouthCornerPullLeft", 0},
+    {675, "MouthCornerPullRight", 0},
+    {676, "MouthSadLeft", 0},
+    {677, "MouthSadRight", 0},
+    {645, "Eye_Left_Blink", 0},
+    {646, "Eye_Right_Blink", 0},
+    {647, "Eye_Left_Wide", 0},
+    {648, "Eye_Right_Wide", 0},
+    {649, "Eye_Left_Squeeze", 0},
+    {650, "Eye_Right_Squeeze", 0},
+    {651, "Eye_Left_Up", 0},
+    {655, "Eye_Right_Up", 0},
+    {652, "Eye_Left_Down", 0},
+    {656, "Eye_Right_Down", 0},
+    {678, "Jaw_Open", 0},
+    {674, "Mouth_Smile_Left", 0},
+    {675, "Mouth_Smile_Right", 0},
+    {676, "Mouth_Sad_Left", 0},
+    {677, "Mouth_Sad_Right", 0},
+    {672, "Cheek_Puff_Left", 0},
+    {673, "Cheek_Puff_Right", 0},
 };
 inline constexpr Blocker blockers[]={
     {469, 467},

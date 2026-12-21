@@ -14,6 +14,39 @@ inline constexpr uintptr_t managerOffset=0x51238c8, actorA=0x34a0d70,actorB=0x34
 inline constexpr uintptr_t sceneActor=0x3495658,sceneFace=0x3494da0;
 inline constexpr unsigned actorLine=32,childLine=33,ordinaryPartLine=16;
 inline constexpr unsigned capacity=48;
+// Hints only. Never restore a binding from these addresses. An unchanged
+// head does not imply unchanged membership, so a full scan is still due.
+struct SceneHeads {
+    uintptr_t units{};unsigned lines{};
+    // Heads move as units are sorted, even without a single new character.
+    // Occupancy is a trigger only; exact identities still come from collect.
+    std::array<bool,4> occupied{};
+    bool operator==(const SceneHeads&)const=default;
+    template<class S> bool read(const S& s){
+        units=s.ptr(s.base+managerOffset);
+        if(units<65536||units>=0x7ffffffeffffull)return false;
+        lines=s.word(units+0x3e38);
+        if(lines<=ordinaryPartLine||lines>64)return false;
+        constexpr unsigned watch[]={12,ordinaryPartLine,actorLine,childLine};
+        for(unsigned i=0;i<occupied.size();i++)
+            occupied[i]=lines>watch[i]&&s.ptr(units+0x80+watch[i]*0xf8)!=0;
+        return units==s.ptr(s.base+managerOffset)&&lines==s.word(units+0x3e38);
+    }
+};
+struct Recovery {
+    SceneHeads previous{};
+    uint64_t burstUntil{},nextProbe{},nextBurst{};
+    void wake(uint64_t now){burstUntil=now+256;}
+    bool observe(const SceneHeads& sample,uint64_t now){
+        nextProbe=now+16;
+        if(sample==previous)return false;
+        bool replaced=sample.units!=previous.units;
+        previous=sample;
+        if(!replaced&&now<nextBurst)return false;
+        nextBurst=now+750;wake(now);return true;
+    }
+    unsigned interval(uint64_t now)const{return now<burstUntil?16:100;}
+};
 inline bool actorTag(uintptr_t tag){return tag==actorA||tag==actorB||tag==sceneActor;}
 inline bool faceTag(uintptr_t tag){return tag==genericFace||tag==storyFace||tag==sceneFace;}
 inline constexpr uintptr_t faceOwnerOffset(uintptr_t tag){return tag==sceneFace?0xb70:0x998;}

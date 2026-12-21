@@ -46,7 +46,7 @@ inline void builtinFile(Bank& bank){
     }
     // Local additions stay independent of the upstream labels.json.
     for(const auto& rule:catalog::rules)if(rule.zh)
-        bank.builtin.try_emplace(fold(rule.name),Translation{rule.zh,L"表情"});
+        bank.builtin.try_emplace(rule.exact?catalog::fold(rule.name,true):fold(rule.name),Translation{rule.zh,L"表情"});
 }
 inline void extraFiles(Bank& bank,const fs::path& dir,size_t& bytes){
     if(!fs::exists(dir))return;

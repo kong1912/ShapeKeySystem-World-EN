@@ -123,7 +123,14 @@ struct Watch {
     std::vector<Found> scene;
     uint64_t due{},checkPlugin{},scans{},scanUs{},maxUs{},misses{},overflow{};
     bool installed{};
-    void clear(){scene.clear();aliases.reset();due=0;}
+    Recovery recovery;
+    uint64_t triggered{};
+    static bool heads(const Scenes<>& s,SceneHeads& out)noexcept{
+        __try{return out.read(s);}
+        __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+    }
+    void wake(uint64_t now){recovery.wake(now);due=0;}
+    void clear(){scene.clear();aliases.reset();due=0;recovery={};}
     void review(){aliases.review();due=0;}
     bool protects(const ActorRef& actor)const{return installed&&actor.kind==ActorKind::Local;}
     void poll(const ActorRef& local,const fs::path& root,uint64_t now){
@@ -132,12 +139,22 @@ struct Watch {
             checkPlugin=now+1000;
             installed=GetModuleHandleW(L"WorldMakeover.dll")!=nullptr;
         }
-        if(!installed||now<due)return;
-        due=now+100;
+        if(!installed)return;
+        auto s=worldScene();
+        if(now>=recovery.nextProbe){
+            SceneHeads sample{};
+            if(heads(s,sample)){
+                if(recovery.observe(sample,now)){++triggered;due=0;}
+            }else{
+                recovery.nextProbe=now+32;
+                if(!scene.empty())due=0;
+            }
+        }
+        if(now<due)return;
+        due=now+recovery.interval(now);
         auto start=std::chrono::steady_clock::now();
         if(!raw)raw=std::make_unique<RawScene>();
         scene.clear();aliases.poll(now);
-        auto s=worldScene();
         if(!raw->collect(s)){++misses;due=now+32;return;}
         auto native=root/L"nativePC";
         for(unsigned i=0;i<raw->bodies;i++){
@@ -177,6 +194,7 @@ struct Watch {
             if(scene.size()==capacity){++overflow;break;}
             scene.push_back(found);
         }
+        if(now<recovery.burstUntil)due=std::min<uint64_t>(due,now+16);
         ++scans;
         auto us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-start).count());
         scanUs+=us;maxUs=std::max(maxUs,us);

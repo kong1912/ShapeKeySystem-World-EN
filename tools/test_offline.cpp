@@ -233,6 +233,7 @@ void baseLayerTest(){
 }
 
 #include "test_linked.inc"
+#include "test_general.inc"
 void templateRestTest(){
     namespace c=catalog;
     size_t profiles=0,bindings=0,curved=0,split=0,meters=0;
@@ -268,6 +269,7 @@ void templateRestTest(){
             if(!active){ // Products and thresholds requiring more than one input.
                 in.signals={};in.signals[SmileL]=in.signals[SmileR]=in.signals[LidLiftL]=in.signals[LidLiftR]=.5f;
                 in.signals[WideL]=in.signals[WideR]=.8f;
+                if(row.character=="endfield")in.signals[Open]=.6f;
                 in.signals[BlinkL]=in.signals[BlinkR]=in.signals[JoyL]=in.signals[JoyR]=.4f;
                 auto s=signalValue(ch,in,0);
                 check(s&&*s>0&&std::abs(automatic()-(.3f+.7f*(*s)))<1e-6f,"compound formula");
@@ -665,8 +667,8 @@ void upwardGazeTest() {
         }
         profiles+=changed;
     }
-    check(profiles==17 && shared==2 && averaged==12 && single==8, "upward gaze mappings");
-    std::cout << "PASS upward gaze plus authored rest, 17 profiles, 22 mappings, custom and manual ranges\n";
+    check(profiles==18 && shared==2 && averaged==12 && single==12, "upward gaze mappings");
+    std::cout << "PASS upward gaze plus authored rest, 18 profiles, 26 mappings, custom and manual ranges\n";
 }
 
 void mizukiTest(const fs::path& out){
@@ -801,7 +803,7 @@ void blinkTest(const fs::path& out){
 void profileTest(const fs::path& out) {
     blinkTest(out);
     namespace c = catalog;
-    check(std::size(c::templates)==18, "unexpected profile count");
+    check(std::size(c::templates)==19, "unexpected profile count");
     const int shinano=c::templateIndex("shinano");
     check(shinano>=0, "missing Shinano");
     std::vector<std::string_view> names;
@@ -834,7 +836,7 @@ void profileTest(const fs::path& out) {
     ++panel.revision;
     check(!commitSave(panel,snapshot) && panel.dirty, "stale save");
     check(commitSave(panel,captureSave(panel)) && !panel.dirty, "fresh save");
-    std::cout << "PASS 18 profiles, Shinano 42, alias, binding, resume and save conflict\n";
+    std::cout << "PASS 19 profiles, Shinano 42, alias, binding, resume and save conflict\n";
 }
 }
 
@@ -842,6 +844,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
         sceneExitTest();linkedTest(argv[1]);eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
+        regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;

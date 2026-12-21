@@ -81,8 +81,9 @@ void arrangeControls(){
     place(NetworkView,diagnostic?right-99:right-309,y+61,99,26);
     place(PrevHunter,right-146,y+5,69,24);place(NextHunter,right-69,y+5,69,24);
     if(!diagnostic){
-        place(BlinkLabel,15,y+96,126,26);place(BlinkScale,143,y+96,right-448,25);
-        place(BlinkPeak,right-299,y+96,194,26);place(BlinkDefault,right-101,y+95,101,27);
+        combo(GainBox,15,y+95,117);place(BlinkLabel,139,y+96,47,26);
+        place(BlinkScale,188,y+96,right-472,25);
+        place(BlinkPeak,right-278,y+96,172,26);place(BlinkDefault,right-101,y+95,101,27);
         place(PanelLight,67,y+133,46,25);place(PanelDark,113,y+133,46,25);
         place(MirrorLight,233,y+133,46,25);place(MirrorDark,279,y+133,46,25);
         place(SaveState,right-229,y+133,117,25);place(Save,right-101,y+132,101,27);

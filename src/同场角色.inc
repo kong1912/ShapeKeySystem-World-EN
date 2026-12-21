@@ -163,6 +163,6 @@
                 " peak="+std::to_string(instance::Views::high.load())+" reuse="+std::to_string(instance::Views::recycled.load())+
                 " fenced="+std::to_string(instance::DrawUse::completed.load())+" tracked="+std::to_string(instance::DrawUse::written.load())+
                 " pinned="+std::to_string(instance::DrawUse::blocked.load())+" denied="+std::to_string(instance::Views::denied.load())+
-                " npcs="+std::to_string(extras)+" npc_scans="+std::to_string(npcWatch.scans)+" npc_scan_us="+std::to_string(npcWatch.scanUs)+" npc_max_us="+std::to_string(npcWatch.maxUs)+" npc_misses="+std::to_string(npcWatch.misses)+" npc_limit="+std::to_string(npcWatch.overflow)+" stamps="+std::to_string(instance::StampPage::footprint.load())+" "+instance::report());
+                " npcs="+std::to_string(extras)+" npc_wakes="+std::to_string(npcWatch.triggered)+" npc_scans="+std::to_string(npcWatch.scans)+" npc_scan_us="+std::to_string(npcWatch.scanUs)+" npc_max_us="+std::to_string(npcWatch.maxUs)+" npc_misses="+std::to_string(npcWatch.misses)+" npc_limit="+std::to_string(npcWatch.overflow)+" stamps="+std::to_string(instance::StampPage::footprint.load())+" "+instance::report());
         }
     }

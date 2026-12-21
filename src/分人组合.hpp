@@ -85,6 +85,10 @@ struct Resolved {
 };
 struct Row {
     U part{},ordinal{},first{},end{};
+    // Indexes into one target's key vector. A remount builds a new Snapshot.
+    std::unordered_map<S,U> byName;
+    std::vector<U> touched;
+    bool passive{};
 };
 struct Snapshot {
     WSK_Actor actor{};
@@ -136,10 +140,17 @@ struct Snapshot {
             auto& k=m.keys[i];push(k.name,k.low,k.high,initialWeight(k),k.mute?WSK_MUTED:0);
             if(!(keys.back().flags&WSK_SEPARATOR)&&linked::noDelta(m,i))keys.back().flags|=WSK_NO_DELTA;
         }
-        row.end=U(keys.size());rows.push_back(row);
+        row.end=U(keys.size());
+        if(m.relative&&row.end-row.first>=32){
+            row.byName.reserve(row.end-row.first);
+            for(U i=row.first;i<row.end;++i)if(!row.byName.emplace(keys[i].name,i).second){
+                row.byName.clear();break; // ambiguous catalog: keep full evaluation
+            }
+        }
+        rows.push_back(std::move(row));
         if((actor.kind==WSK_NPC||actor.kind==WSK_CINEMATIC)&&attachment&&model&&part<5&&hasEquipment(m))
-            for(U i=row.first;i<row.end;++i)
-                if(!m.relative||equipmentDelta(m,1+i-row.first))keys[i].flags|=WSK_EQUIPMENT;
+            for(U i=rows.back().first;i<rows.back().end;++i)
+                if(!m.relative||equipmentDelta(m,1+i-rows.back().first))keys[i].flags|=WSK_EQUIPMENT;
     }
     // A lease or its exit ramp is the final layer on the local expression
     // slider. The UI must also verify the actor handle before reading this.
@@ -161,6 +172,7 @@ struct Snapshot {
     void initialize(const Library& lib,bool missingFace=false){
         noFaceInput=missingFace&&(actor.kind==WSK_NPC||actor.kind==WSK_CINEMATIC);
         actor.keyCount=U(keys.size());blends.resize(keys.size());
+        for(auto& r:rows)r.passive=false;
         std::set<linked::Id> unique;
         duplicates=0;
         std::map<std::pair<S,S>,U> counts;
@@ -364,6 +376,28 @@ struct Snapshot {
     }
     void mix(U part,U ordinal,RowPose& pose,const RowSettings* edit,T now){
         for(auto& r:rows)if(part==r.part&&ordinal==r.ordinal){
+            // The first passive tick always runs the full transition. Later ticks
+            // only publish weights that were or are present in this exact row.
+            // A releasing blend still has an owner and keeps active true.
+            const bool passive=!r.byName.empty()&&!active&&!loaded&&!paused&&!noFaceInput&&
+                leases.empty()&&plan.empty()&&(!edit||(edit->manual.empty()&&edit->following.empty()))&&
+                pose.weights.size()<(r.end-r.first)/2;
+            const bool reuse=passive&&r.passive;
+            r.passive=false;
+            if(passive){
+                if(reuse)for(auto i:r.touched){
+                    auto& k=keys[i];k.base=k.current=k.target=k.initial;
+                }
+                r.touched.clear();
+                for(auto& [name,value]:pose.weights){
+                    auto found=r.byName.find(name);if(found==r.byName.end())continue;
+                    auto i=found->second;auto& k=keys[i];
+                    if((k.flags&WSK_MUTED)&&!pose.enabled.contains(name))continue;
+                    r.touched.push_back(i);
+                    if(reuse)k.base=k.current=k.target=std::clamp(value,k.low,k.high);
+                }
+                if(reuse){r.passive=true;return;}
+            }
             for(U i=r.first;i<r.end;++i){
                 auto& k=keys[i];
                 if(blocked(k)){
@@ -388,6 +422,7 @@ struct Snapshot {
                     else{pose.weights[k.name]=k.current;pose.enabled.insert(k.name);}
                 }
             }
+            r.passive=passive;
             return;
         }
     }

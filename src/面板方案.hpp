@@ -37,11 +37,26 @@ inline float blinkResponse(float v,int percent){
     constexpr float knee=.2f;
     return v<=knee?v:std::min(1.f,knee+(v-knee)*gain);
 }
+enum GainPart {GainBlink,GainBrow,GainEye,GainGaze,GainMouth,GainCorner,GainCount};
+inline constexpr const char* gainId[]={"blink","brow","eye","gaze","mouth","corner"};
+inline constexpr int gainMax=200;
 struct Profile {
     std::string mode; // empty follows control.txt
     std::map<RowId,RowSettings> rows;
     std::map<linked::Id,float> masters;
     std::map<std::string,int> blink;
+    std::map<std::pair<std::string,int>,int> regional;
+    int percent(int part)const{
+        if(part==GainBlink)return blinkPercent();
+        auto it=regional.find({blinkScope,part});
+        return it==regional.end()?100:it->second;
+    }
+    void setPercent(const std::string& scope,int part,int value){
+        if(part==GainBlink){setBlink(scope,value);return;}
+        check((scope=="@custom"||scope=="@mixed"||catalog::templateIndex(scope)>=0)&&
+              part>GainBlink&&part<GainCount&&value>=0&&value<=gainMax,"invalid regional adjustment");
+        if(value==100)regional.erase({scope,part});else regional[{scope,part}]=value;
+    }
     std::string blinkScope; // Resolved per outfit, not serialized.
     int blinkPercent()const{
         auto it=blink.find(blinkScope);
@@ -63,7 +78,7 @@ inline Profile readProfile(const std::filesystem::path& path){
     std::ifstream f(path,std::ios::binary);std::string line;
     check(bool(std::getline(f,line)),"empty profile");
     if(!line.empty()&&line.back()=='\r')line.pop_back();
-    check(line=="WorldShapeKeys 1"||line=="WorldShapeKeys 2"||line=="WorldShapeKeys 3"||line=="WorldShapeKeys 4","invalid profile header");
+    check(line=="WorldShapeKeys 1"||line=="WorldShapeKeys 2"||line=="WorldShapeKeys 3"||line=="WorldShapeKeys 4"||line=="WorldShapeKeys 5","invalid profile header");
     RowSettings* row=nullptr;
     std::string cmd;
     while(f>>cmd){
@@ -72,9 +87,15 @@ inline Profile readProfile(const std::filesystem::path& path){
             check(bool(s>>std::quoted(result.mode))&&panelMode(result.mode),"invalid profile mode");
         }else if(cmd=="linked"){
             std::string scope;float v{};
-            check(line=="WorldShapeKeys 4"&&bool(s>>std::quoted(scope)>>std::quoted(name)>>v)&&
+            check((line=="WorldShapeKeys 4"||line=="WorldShapeKeys 5")&&bool(s>>std::quoted(scope)>>std::quoted(name)>>v)&&
                   !scope.empty()&&scope.size()<256&&!name.empty()&&name.size()<64&&std::isfinite(v),"invalid linked weight");
             result.masters[{scope,name}]=v;
+        }else if(cmd=="gain"){
+            std::string part;int v{};
+            check(line=="WorldShapeKeys 5"&&bool(s>>std::quoted(name)>>part>>v),"invalid gain");
+            int i=GainBrow;
+            while(i<GainCount&&part!=gainId[i])++i;
+            result.setPercent(name,i,v);
         }else if(cmd=="blink"){
             int v{};check(bool(s>>std::quoted(name)>>v),"invalid blink setting");
             result.setBlink(name,v);
@@ -113,9 +134,11 @@ inline void saveProfile(const Profile& profile,const std::filesystem::path& path
     auto temp=path;temp+=L".tmp";
     std::ofstream f(temp,std::ios::binary|std::ios::trunc);
     check(bool(f),"open profile failed");f<<std::setprecision(std::numeric_limits<float>::max_digits10);
-    f<<"WorldShapeKeys "<<(!profile.masters.empty()?4:profile.blink.empty()?2:3)<<"\nmode "<<std::quoted(profile.mode)<<"\n";
+    f<<"WorldShapeKeys "<<(!profile.regional.empty()?5:!profile.masters.empty()?4:profile.blink.empty()?2:3)<<"\nmode "<<std::quoted(profile.mode)<<"\n";
     for(auto& [id,v]:profile.masters)
         f<<"linked "<<std::quoted(id.first)<<" "<<std::quoted(id.second)<<" "<<v<<"\n";
+    for(auto& [k,v]:profile.regional)
+        f<<"gain "<<std::quoted(k.first)<<" "<<gainId[k.second]<<" "<<v<<"\n";
     for(auto& [scope,v]:profile.blink)f<<"blink "<<std::quoted(scope)<<" "<<v<<"\n";
     for(const auto& [id,row]:profile.rows){
         if(row.manual.empty()&&row.bindings.empty()&&row.character.empty()&&!row.time&&!row.tongueCue)continue;

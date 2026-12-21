@@ -7,7 +7,7 @@
         std::array<const npc::Found*,npc::capacity> fresh{};
         unsigned count=0;
         for(auto& next:npcWatch.scene){
-            if(!presentActor(next.owner))continue;
+            if(!presentActor(next.owner)){npcWatch.wake(now);continue;}
             auto it=std::find_if(visitors.begin()+hunterLanes,visitors.end(),
                 [&](const auto& v){return v&&v->subject==next.owner;});
             if(it==visitors.end()){
@@ -22,9 +22,9 @@
                 auto& s=state.parts[slot];
                 if(state.costume->wear[slot]!=next.wear[slot]){
                     if(s.ready&&s.active.vb)instance::suspend();
-                    s.changed();s.absent=!next.wear[slot].part;
+                    s.changed();s.absent=!next.wear[slot].part;npcWatch.wake(now);
                 }else if(s.ready&&s.active.id.part&&!stillEquipped(slot,s.active.id)){
-                    s.changed();npcWatch.due=0;
+                    s.changed();npcWatch.wake(now);
                 }
             }
             *state.costume=next;
@@ -32,10 +32,11 @@
         bool retired=false;
         for(unsigned lane=hunterLanes;lane<lanes;lane++){
             auto& v=visitors[lane];if(used[lane]||!v)continue;
-            if(!retired){instance::suspend();retired=true;}
+            if(!retired){instance::suspend();retired=true;npcWatch.wake(now);}
             log("npc exit id="+std::to_string(v->subject.character.number)+" generation="+std::to_string(v->encounter));
             v.reset();
         }
+        if(count)npcWatch.wake(now);
         unsigned first=hunterLanes;
         for(unsigned i=0;i<count;i++){
             while(first<lanes&&used[first])++first;
@@ -54,7 +55,7 @@
         auto& f=v.face;
         auto id=f.liveIdentity();
         if(!id.sameRig(f.rig)||(!f.npcRig.compatible&&id.pose&&now>=v.layoutRetry)){
-            v.layoutRetry=now+1000;
+            v.layoutRetry=now+(now<npcWatch.recovery.burstUntil?32:1000);
             if(id.face&&id.pose){f.rig={};f.prime();}
             else if(!id.face){f.rig={};f.npcRig={};f.resetNeutral();}
         }

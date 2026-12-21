@@ -6,8 +6,8 @@
 #pragma comment(lib,"normaliz.lib")
 
 namespace sks::catalog {
-struct Rule {const char* profile;const char* name;const char* group;int formula,direct;const wchar_t* zh=nullptr;};
-struct Template {const char* id;const char* label;int first,count;};
+struct Rule {const char* profile;const char* name;const char* group;int formula,direct;const wchar_t* zh=nullptr;bool exact=false;};
+struct Template {const char* id;const char* label;int first,count;int parent=-1;int signatures=0;};
 struct Alternative {int slot;const char* name;int rank;};
 struct Blocker {int slot,other;};
 inline float responseCurve(float value,float dead,float gamma,float gain){
@@ -42,7 +42,7 @@ inline int layerChannel(int source){
     default: return -1;
     }
 }
-inline std::wstring fold(std::string_view name){
+inline std::wstring fold(std::string_view name,bool exact=false){
     if(name.empty())return {};
     int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,name.data(),int(name.size()),nullptr,0);
     if(n<=0)return {};
@@ -52,26 +52,20 @@ inline std::wstring fold(std::string_view name){
     int size=cap>0?NormalizeString(NormalizationKC,input.data(),n,result.data(),cap):0;
     if(size>0)result.resize(size);else result=std::move(input);
     std::erase_if(result,[](wchar_t c){return c==L'_'||c==L'-'||iswspace(c);});
-    // Mizuki uses the initial capital to distinguish brow shapes from lids.
-    // Preserve that one bit for the ambiguous names, including the L/R pairs.
-    const bool capital=!result.empty()&&result.front()>=L'A'&&result.front()<=L'Z';
-    for(auto& c:result)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
-    if(capital){
-        std::wstring_view stem=result;
-        if(stem.ends_with(L'l')||stem.ends_with(L'r'))stem.remove_suffix(1);
-        if(stem==L"anger怒"||stem==L"joy喜"||stem==L"nagomi和み")result.front()-=L'a'-L'A';
-    }
+    // Disjoint namespaces so an insensitive alias cannot shadow an exact hit.
+    if(exact)result.insert(result.begin(),wchar_t(1));
+    else for(auto& c:result)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
     return result;
 }
 using Candidates=std::vector<std::wstring>;
 inline Candidates lookupNames(std::string_view name){
     Candidates keys;
     auto add=[&](std::string_view s){
-        keys.push_back(fold(s));
+        keys.push_back(fold(s,true));keys.push_back(fold(s));
         auto pos=s.find_last_not_of("0123456789");
         if(pos!=s.npos&&pos>=3&&pos+1<s.size()&&s[pos-3]=='_'&&
            (s[pos-2]|32)=='l'&&(s[pos-1]|32)=='o'&&(s[pos]|32)=='d')
-            keys.push_back(fold(s.substr(0,pos-3)));
+            for(bool exact:{true,false})keys.push_back(fold(s.substr(0,pos-3),exact));
     };
     add(name);
     auto first=name.find('.'),last=name.rfind('.');
@@ -86,9 +80,9 @@ inline const auto& indices(){
         std::array<Index,std::size(templates)> indices;
         for(int p=0;p<int(indices.size());++p){
             auto& map=indices[p];const auto& t=templates[p];
-            for(int i=t.first;i<t.first+t.count;++i)map[fold(rules[i].name)]={i,0};
+            for(int i=t.first;i<t.first+t.count;++i)map[fold(rules[i].name,rules[i].exact)]={i,0};
             for(const auto& a:alternatives)if(a.slot>=t.first&&a.slot<t.first+t.count)
-                map.try_emplace(fold(a.name),Hit{a.slot,a.rank});
+                map.try_emplace(fold(a.name,rules[a.slot].exact),Hit{a.slot,a.rank});
         }
         return indices;
     }();
@@ -96,7 +90,7 @@ inline const auto& indices(){
 }
 struct Match {
     std::map<std::string,int,std::less<>> keys;
-    int count=0,drivable=-1;
+    int count=0,drivable=-1,signatures=0;
     int score()const{return drivable<0?count:drivable;}
 };
 using Matches=std::array<Match,std::size(templates)>;
@@ -122,6 +116,8 @@ inline Matches matchNames(const std::vector<std::string_view>& keys){
             match.keys.emplace(keys[i],slot);unique.insert(slot);
         }
         match.count=int(unique.size());
+        const auto& t=templates[p];
+        if(t.signatures)for(int i:unique)if(i>=t.first+t.count-t.signatures)++match.signatures;
         match.drivable=int(std::count_if(unique.begin(),unique.end(),[](int i){return source(i)>=0;}));
     }
     return out;
@@ -133,12 +129,20 @@ inline Matches matchMesh(const Mesh& mesh){
     return matchNames(names);
 }
 inline int suggested(const Matches& matches,int minimum=2,int preferred=-1){
-    int best=-1;
+    // An extension competes with its parent only on positive evidence.
+    // Score the shared family even when the extension disables some channels.
+    int best=-1,high=-1;
     for(int p=0;p<int(matches.size());++p){
         const int n=matches[p].score();
         if(n<minimum)continue;
-        if(best<0||n>matches[best].score()||(n==matches[best].score()&&
-           (p==preferred||(best!=preferred&&std::string_view(templates[p].id)=="arkit"))))best=p;
+        const auto& t=templates[p];
+        int score=n;
+        if(t.parent>=0){
+            if(matches[p].signatures<2)continue;
+            score=std::max(score,matches[t.parent].score()+matches[p].signatures);
+        }
+        if(score>high||(score==high&&(p==preferred||
+           (best!=preferred&&std::string_view(t.id)=="arkit")))){best=p;high=score;}
     }
     return best;
 }
