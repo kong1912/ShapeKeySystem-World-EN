@@ -1,4 +1,5 @@
 #pragma once
+#include "模型部位.hpp"
 #include <windows.h>
 #include <d3d12.h>
 #include <cstdint>
@@ -99,12 +100,30 @@ inline bool faceHelmPair(Equipped& out,uintptr_t& part,uintptr_t& model){
     part=out.part=face;model=actual;
     return true;
 }
+// Native facial models are also independent draw owners. Never infer ownership
+// from a costume number, the hunter's sex, or the shared model pointer alone.
+inline bool independentFaceMount(Equipped& out,uintptr_t part,uintptr_t model){
+    auto ctrl=field<uintptr_t>(out.actor,0x126c8);
+    if(!ctrl||field<uintptr_t>(ctrl,0x60)!=out.actor||field<uintptr_t>(ctrl,0x70+7*0x80)!=part)return false;
+    auto type=field<uintptr_t>(part,0)-reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    if(type!=npc::genericFace&&type!=npc::storyFace)return false;
+    if(field<uintptr_t>(part,npc::faceOwnerOffset(type))!=out.actor||!(field<unsigned char>(part,12)&14)||
+       !field<uintptr_t>(part,0x4a8))return false;
+    auto count=field<unsigned>(part,0x4a0);
+    auto rig=field<uintptr_t>(model,0xa8);
+    if(!count||count>1024||!rig||count!=field<unsigned>(model,0xb0))return false;
+    if(field<uintptr_t>(out.actor,0x126c8)!=ctrl||field<uintptr_t>(ctrl,0x70+7*0x80)!=part||
+       field<uintptr_t>(part,0x2a0)!=model)return false;
+    out.controller=ctrl;out.mountRig=rig;out.mountType=type;out.mountCount=count;
+    return true;
+}
 inline bool equipped(const ActorRef& owner,unsigned slot, Equipped& out,const npc::Attachment* wear=nullptr) {
     __try {
         auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-        if(slot>=5||!presentActor(owner))return false;
+        if(slot>=modelSlots||!presentActor(owner))return false;
         auto actor=owner.actor;
         out.owner=owner;out.actor=actor;out.placeholder=out.placeholderModel=out.mountRig=out.mountType=0;out.mountCount=0;
+        if(slot==faceSlot&&owner.nonPlayer()){out.empty=true;return false;}
         // 421810 hunter work is part of World, independent of World Makeover.
         // Never require its cosmetic IDs. They can arrive minutes after the
         // actual attachment. Positive loading evidence invalidates the route.
@@ -120,7 +139,7 @@ inline bool equipped(const ActorRef& owner,unsigned slot, Equipped& out,const np
             if(!npc::attached(worldScene(),actor,*wear))return false;
             out.attachment=*wear;
         }
-        auto part=out.part=owner.nonPlayer()?wear->part:playerPart(actor,slot,viaArmor);
+        auto part=out.part=owner.nonPlayer()?wear->part:slot==faceSlot?playerFace(actor):playerPart(actor,slot,viaArmor);
         if(!part&&!viaArmor){
             auto ctrl=field<uintptr_t>(actor,0x126c8);
             out.empty=ctrl&&field<uintptr_t>(ctrl,0x60)==actor;
@@ -140,9 +159,13 @@ inline bool equipped(const ActorRef& owner,unsigned slot, Equipped& out,const np
         auto n=strnlen_s(path,sizeof out.path);
         if(!n||n==sizeof out.path)return false;
         memcpy(out.path,path,n+1);
+        if(slot==faceSlot){
+            if(!independentFacePath(out.path)){out.empty=true;return false;}
+            if(!independentFaceMount(out,part,res))return false;
+        }
         if(viaArmor&&!armorPath(out.path,slot)){out.empty=true;return false;}
         out.model=res;out.rows=field<uintptr_t>(res,0xc8);out.indices=field<uintptr_t>(res,0x108);
-        out.controller=owner.nonPlayer()?owner.character.units:viaArmor?field<uintptr_t>(actor,0xc928):field<uintptr_t>(actor,0x126c8);
+        if(slot!=faceSlot)out.controller=owner.nonPlayer()?owner.character.units:viaArmor?field<uintptr_t>(actor,0xc928):field<uintptr_t>(actor,0x126c8);
         auto vb=field<uintptr_t>(res,0x110);
         if(!vb||field<uintptr_t>(vb,0)!=base+0x354d158)return true;
         auto backing=out.backing=field<uintptr_t>(vb,0x60);
@@ -309,7 +332,7 @@ struct FacePose : FaceCenters {
                 if(!npcScale.reset())npcRig.compatible=false;
             }
         }
-        eyeLayout=!source.nonPlayer()&&s.count==132&&unique&&heads==1&&
+        eyeLayout=!source.nonPlayer()&&unique&&heads==1&&
             parent[21]==314&&parent[25]==314&&parent[34]==327&&parent[38]==327;
         present.reset();pivots={};pendingPose={};
         for(unsigned i=0;i<5&&!npcRig.flat;++i){
@@ -350,8 +373,28 @@ struct FacePose : FaceCenters {
         v[0]=2*(x*z+w*y)/norm;v[1]=2*(y*z-w*x)/norm;v[2]=1-2*(x*x+y*y)/norm;
         return v[2]>.5f;
     }
-    bool eyeStamp(const Identity& s,eyelids::Stamp& stamp)const{
+    bool eyeStamp(const Identity& s,eyelids::Stamp& stamp)const noexcept{
+        __try{return readEyeStamp(s,stamp);}
+        __except(EXCEPTION_EXECUTE_HANDLER){stamp={};return false;}
+    }
+    bool readEyeStamp(const Identity& s,eyelids::Stamp& stamp)const{
         if(!eyeLayout){stamp={};return true;}
+        if(s.model&&s.pose&&s.face&&s.actor){
+            const auto* path=reinterpret_cast<const char*>(s.model+12);
+            const std::string_view name(path,strnlen_s(path,256));
+            if(independentFacePath(name)&&!name.ends_with("000")){
+                Equipped live{};live.actor=s.actor;
+                if(!independentFaceMount(live,s.face,s.model)||live.mountRig!=s.skeleton||live.mountCount!=s.count)return false;
+                eyelids::Four restLids{};
+                for(unsigned j=0;j<4;++j){
+                    const int row=index[eyelids::bones[j]-300];
+                    if(row<0||unsigned(row)>=s.count)return false;
+                    restLids[j]=field<float>(s.pose,192*row+0x64);
+                }
+                stamp={};stamp.config=eyelids::dedicatedSettings(restLids);
+                return true;
+            }
+        }
         return eyelids::capture({sizeof(eyelids::Request),1,s.actor,s.face,s.model,s.skeleton,s.pose,s.count,0},stamp,source.preview());
     }
     bool sameEyes(const Identity& s)const{

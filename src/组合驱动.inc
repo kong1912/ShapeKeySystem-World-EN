@@ -38,7 +38,7 @@ static void bindCombos(Driver& d,uint64_t scan,uintptr_t anchor,uintptr_t token)
             m.noFaceInput=!(f.ready&&f.good&&f.owner.face&&d.face.npcRig.compatible&&f.data.valid.any());
             m.npcSkeleton=d.face.rig.skeleton;m.npcJointCount=d.face.rig.count;
         }
-        for(unsigned i=0;i<5;i++)m.pieces[i]=CombinePiece::describe(d.parts[i],who.nonPlayer());
+        for(unsigned i=0;i<modelSlots;i++)m.pieces[i]=CombinePiece::describe(d.parts[i],who.nonPlayer()||i==faceSlot);
         std::lock_guard guard(db.lock);
         auto it=db.actors.find(m.id);
         if(it==db.actors.end()||m!=d.mounted){
@@ -51,7 +51,7 @@ static void bindCombos(Driver& d,uint64_t scan,uintptr_t anchor,uintptr_t token)
             a.kind=who.nonPlayer()?(who.character.cinematic()?WSK_CINEMATIC:WSK_NPC):
                 who.peer()?WSK_PEER:who.preview()?WSK_PREVIEW:WSK_LOCAL;
             a.status=WSK_PENDING;a.healthPercent=-1;a.motion=UINT_MAX;
-            for(unsigned i=0;i<5;i++)if(d.parts[i].ready){
+            for(unsigned i=0;i<modelSlots;i++)if(d.parts[i].ready){
                 auto& p=d.parts[i].active;
                 for(auto& row:p.rows)fresh.add(*row.mesh,i,p.id.path,p.id.part,p.id.model);
             }
@@ -117,9 +117,9 @@ static void acceptCombos(Driver& d,bool ok){
     const bool changedFace=!d.subject.nonPlayer()&&d.expected.face&&!d.currentFace();
     auto& db=combo::service();std::lock_guard guard(db.lock);
     auto n=db.lookup(d.combination);if(!n)return;
-    for(unsigned i=0;i<5;i++){
+    for(unsigned i=0;i<modelSlots;i++){
         auto& s=d.parts[i];
-        if(CombinePiece::describe(s,d.subject.nonPlayer())!=d.mounted.pieces[i])ok=false;
+        if(CombinePiece::describe(s,d.subject.nonPlayer()||i==faceSlot)!=d.mounted.pieces[i])ok=false;
         if(s.ready&&!changedFace)for(auto& row:s.active.rows)if(!row.evaluated)ok=false;
     }
     if(!ok){db.actors.erase(d.combination.id);++db.revision;}

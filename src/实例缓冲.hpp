@@ -1,4 +1,5 @@
 #pragma once
+#include "模型部位.hpp"
 #include "顶点缓冲.hpp"
 #include "角色场景.hpp"
 #include "绘制寿命.hpp"
@@ -48,7 +49,7 @@ public:
     }
     static ComPtr<ID3D12Resource> acquire(Transfer& gpu,ID3D12Resource* source,const ActorRef& actor,unsigned slot,
                                          size_t bytes,uint64_t generation,std::shared_ptr<DrawUse>& use){
-        check(source&&actor.actor&&slot<5&&bytes&&bytes<=limit,"invalid instance view");
+        check(source&&actor.actor&&slot<modelSlots&&bytes&&bytes<=limit,"invalid instance view");
         ComPtr<Views> set;ComPtr<IUnknown> saved;
         UINT n=sizeof(IUnknown*);
         auto status=source->GetPrivateData(__uuidof(Views),&n,saved.GetAddressOf());

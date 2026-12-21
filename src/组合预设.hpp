@@ -127,7 +127,7 @@ inline Preset parse(const S& bytes){
             }else if(type=="any"&&o)o->any=true;
             else if((type=="key"||type=="track"||type=="map")&&o){
                 check(++nKeys<=4096,"channel limit");
-                auto& c=o->keys.emplace_back();c.part=integer(-1,4);c.path=canonical(word(256));c.signature=word(192);c.key=word();
+                auto& c=o->keys.emplace_back();c.part=integer(-1,faceSlot);c.path=canonical(word(256));c.signature=word(192);c.key=word();
                 if(c.signature=="@set")check(linkedChannel(c),"invalid linked selector");
                 if(type=="key")c.amount=num(-1e8f,1e8f);
                 if(type=="map"){

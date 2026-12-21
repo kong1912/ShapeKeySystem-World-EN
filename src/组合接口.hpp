@@ -224,7 +224,7 @@ inline int readSignals(WSK_Target t,WSK_Signal* items,U cap)noexcept{
 }
 inline const WSK_API* table(U abi,U size)noexcept{
     static const WSK_API api{WSK_ABI,sizeof(WSK_API),
-        WSK_RAW|WSK_TIME|WSK_SELECTION|WSK_LEASES|WSK_PER_ACTOR|WSK_SIGNALS|WSK_INSPECT|WSK_NPC_EQUIPMENT,0,
+        WSK_RAW|WSK_TIME|WSK_SELECTION|WSK_LEASES|WSK_PER_ACTOR|WSK_SIGNALS|WSK_INSPECT|WSK_NPC_EQUIPMENT|WSK_INDEPENDENT_FACE,0,
         sizeof(WSK_Actor),sizeof(WSK_Key),sizeof(WSK_Entry),sizeof(WSK_Edit),sizeof(WSK_Result),sizeof(WSK_Target),
         apiRevision,enumerate,list<WSK_Key>,list<WSK_Entry>,getKey,submit,
         [](const char* o,WSK_Target t,U ttl){return keep(o,t,ttl,false);},

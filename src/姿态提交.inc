@@ -42,12 +42,15 @@
         cpuUs+=std::chrono::duration_cast<std::chrono::microseconds>(staged-begin).count();
     }
     void publish(){
-        std::array<SlotView,5> worn{};
+        std::array<SlotView,modelSlots> worn{};
         unsigned errors=0,pendingSetup=0;
         for(unsigned i=0;i<parts.size();++i){
             auto& slot=parts[i];auto& p=slot.active;
             if(slot.retry.failures)++errors;
             if(slot.waiting)++pendingSetup;
+            // A missing, unkeyed or retired face is not an extra armor piece.
+            // Do not publish its stale rows while the controller is rebuilding.
+            if(i==faceSlot&&(!slot.ready||p.rows.empty())){worn[i].resolved=true;continue;}
             worn[i]={p.id.path,p.model,slot.ready&&bool(p.vb)&&!gpu.broken,slot.epoch,(slot.ready||slot.absent)&&!gpu.broken};
         }
         if(worn!=panel.outfit->slots||panel.outfit->savePreview!=subject.preview()){

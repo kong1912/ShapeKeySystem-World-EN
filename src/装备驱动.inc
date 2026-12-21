@@ -62,8 +62,8 @@ struct Driver {
     std::unique_ptr<npc::Found> costume;
     uint64_t encounter{},nextNpcReport{},layoutRetry{};
     bool npcPoseReady{},equipmentOnly{};
-    std::array<Slot,5> parts;
-    std::array<bool,5> isolate{};
+    std::array<Slot,modelSlots> parts;
+    std::array<bool,modelSlots> isolate{};
     Clock::time_point started{};
     unsigned lastMotion=UINT_MAX;
     std::string lastMode;
@@ -88,7 +88,7 @@ struct Driver {
         return lastChangeAt&&now>=lastChangeAt+1500&&(!lastDrawAt||now>=lastDrawAt+1500)
                &&now<sampleDue&&face.strength==1;
     }
-    std::array<SlotView,5> worn{};
+    std::array<SlotView,modelSlots> worn{};
     std::shared_ptr<const Profile> bound,committed;
     int assignedScheme=-1;
     uint64_t revision{},lastControl{};
@@ -130,7 +130,7 @@ struct Runtime : Driver {
         InputPose input;
         std::shared_ptr<const Profile> profile;
         uint64_t revision{};
-        std::array<Region*,5> audited{};
+        std::array<Region*,modelSlots> audited{};
     } localFrame;
     PeerCopies stagedCopies,checks;
     std::vector<CopyOp> copies;
@@ -140,7 +140,7 @@ struct Runtime : Driver {
     unsigned visitorCount{},driverCount{},npcCount{};
     mirror::Publisher reflection;
     mirror::PoseReader reader;
-    void reflect(const InputPose& input,const Profile& profile,uint64_t revision,const std::array<Region*,5>& audited) noexcept {
+    void reflect(const InputPose& input,const Profile& profile,uint64_t revision,const std::array<Region*,modelSlots>& audited) noexcept {
         if(!mirror::wanted.load()){
             if(reader.layout)for(auto& s:parts)for(auto& r:s.active.rows)r.clearMirrorPose();
             reader.release();return;
@@ -149,9 +149,10 @@ struct Runtime : Driver {
         try{
             auto invalidate=[&]{channel->latest.store({});reader.lastGood=0;reader.lighting={};};
             if(gpu.broken){invalidate();return;}
-            std::array<Equipped,5> all{};
+            std::array<Equipped,modelSlots> all{};
             for(unsigned i=0;i<parts.size();i++){
                 auto& s=parts[i];
+                if(i==faceSlot&&(!s.ready||s.active.rows.empty()))continue;
                 if(!s.ready){
                     Equipped e{};
                     if(equipped(subject,i,e)||!e.empty||i==1){invalidate();return;}
@@ -301,7 +302,7 @@ struct Runtime : Driver {
     void refresh(Driver& actor,unsigned index,uint64_t now){
         const auto& subject=actor.subject;auto& parts=actor.parts;
         auto& slot=parts[index];auto& old=slot.active;Equipped e{};
-        if(!equipped(subject,index,e,actor.costume?&actor.costume->wear[index]:nullptr)){
+        if(!equipped(subject,index,e,actor.costume&&index<armorSlots?&actor.costume->wear[index]:nullptr)){
             slot.loading=e.loading;
             slot.waiting.reset();slot.ready=false;slot.absent=false;slot.next=now+50;
             if((e.actor&&old.id.actor&&e.actor!=old.id.actor)||slot.visibility.missing(now,e.empty)){
@@ -310,7 +311,7 @@ struct Runtime : Driver {
             return;
         }
         // Never deform the shared face resource in place, even for a solo hunter.
-        const bool isolate=actor.isolate[index]||e.placeholder!=0;
+        const bool isolate=index==faceSlot||actor.isolate[index]||e.placeholder!=0;
         slot.loading=false;slot.absent=false;slot.visibility.seen();
         if(!sameResource(e,slot.attempt)){
             slot.waiting.reset();slot.retry.clear();slot.attempt=e;
@@ -441,6 +442,9 @@ struct Runtime : Driver {
         }
         check(valid(index,candidate),"candidate expired");
         if(!candidate.isolated&&candidate.vb)candidate.poseTag=PoseTag::mount(candidate.vb.Get());
+        if(index==faceSlot&&candidate.model)
+            log(std::string("independent face slot=5 source=7 ")+e.path+" rows="+std::to_string(candidate.rows.size())+
+                " bones="+std::to_string(e.mountCount)+" isolated=1");
         if(e.placeholder&&candidate.model)
             log(std::string("face-mounted helmet slot=0 source=7 ")+e.path+" rows="+std::to_string(candidate.rows.size())+
                 " bones="+std::to_string(e.mountCount)+" face="+(e.mountType==npc::storyFace?"uPlFace":"uFacialModel"));

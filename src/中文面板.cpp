@@ -17,7 +17,7 @@
 
 namespace sks {
 namespace {
-constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部"};
+constexpr const wchar_t* partNames[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部",L"脸部"};
 constexpr const char* modes[]={"","auto","manual","play","motion","off"};
 enum Id {Slot=101,MeshBox,Search,Category,Keys,Slider,Source,Release,ApplyTemplate,Save,Mode,Status,Description,Value,KeyTitle,SourceLabel,Stats,SaveState,ClearSearch,Calibrate,PreviewTongue,MarkTongue,CharacterBox,Advanced,ModeLabel,ZoneBrow,ZoneEye,ZoneCheek,ZoneMouth,ClosePanel,LiveMode,MirrorButton,NetworkView,PrevHunter,NextHunter,
     PanelLight,PanelDark,MirrorLight,MirrorDark,NameMode,TabFace,TabSculpt,TabGroups,TabRules,TabAnimation,TabDrive,TabCapture,TabFiles,

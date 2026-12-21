@@ -456,7 +456,7 @@ struct Renderer {
         };
         XMMATRIX anchor=XMMatrixIdentity();
         // Keep the expression close-up head-locked. Wider cameras use the hunter's own orientation.
-        auto source=rig[2].head>=0?2:1;
+        auto source=palettes[faceSlot]&&rig[faceSlot].head>=0?faceSlot:rig[2].head>=0?2u:1u;
         if(camera.view==0&&rig[source].head>=0){
             unsigned h=unsigned(rig[source].head);
             auto head=XMLoadFloat4x4(&rig[source].inverse[h])*world(source,h);

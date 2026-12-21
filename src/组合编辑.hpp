@@ -179,7 +179,7 @@ struct View:std::enable_shared_from_this<View> {
         ready=true;refresh();SetTimer(w,1,100,nullptr);
         RECT rc{};GetClientRect(w,&rc);if(rc.right)layout(Sculpt,dpi);
     }
-    static W part(U index){static const wchar_t* parts[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部"};return parts[index];}
+    static W part(U index){static const wchar_t* parts[]={L"头部",L"身体",L"手臂",L"腰部",L"腿部",L"脸部"};return parts[index];}
     WSK_Key* selected(){
         U i=U(msg(List,LB_GETCURSEL));return i<visible.size()&&!(keys[visible[i]].flags&WSK_SEPARATOR)?&keys[visible[i]]:nullptr;
     }

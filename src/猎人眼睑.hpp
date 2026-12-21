@@ -3,11 +3,12 @@
 #include "../sdk/EffectiveFaceV1.h"
 #include <windows.h>
 #include <cstring>
+#include <algorithm>
 
 namespace sks::eyelids {
 // 421810. These stamps belong to one FacePose. The stable configuration
 // intentionally excludes the animation publication and rotating pose address.
-enum class Path : uint8_t { original, native, snapshot, oldPlugin, unsupported, unknown };
+enum class Path : uint8_t { original, native, snapshot, oldPlugin, unsupported, unknown, dedicated };
 struct Settings {
     Path path{};
     uint64_t module{},instance{},source{},revision{},tracks{},scaleTable{},restTable{},table{};
@@ -16,8 +17,25 @@ struct Settings {
     std::array<uintptr_t,4> columns{};
     Transform actual{},reference{};
     bool operator==(const Settings&) const=default;
-    bool enabled()const{return path==Path::native||path==Path::snapshot;}
+    bool enabled()const{return path==Path::native||path==Path::snapshot||path==Path::dedicated;}
 };
+// Unedited hunter faces have different lid spacing even with the same joint IDs.
+// Scale *both* lids about their shared bind midpoint. Contact stays contact, and
+// each eye keeps its own motion. Same open reference as the human NPC mapping.
+inline Settings dedicatedSettings(const Four& bind){
+    Settings out{};
+    for(unsigned i=0;i<4;i+=2){
+        const float gap=bind[i]-bind[i+1];
+        if(!(std::abs(bind[i])<8.f&&std::abs(bind[i+1])<8.f&&gap>=.5f&&gap<=2.5f))return {};
+        const float gain=std::clamp((i?1.40f:1.43f)/gap,.75f,2.1f);
+        for(unsigned j=i;j<i+2;++j){
+            out.actual.rest[j]=out.reference.rest[j]=(bind[i]+bind[i+1])*.5f;
+            out.actual.scale[j]=1.f;out.reference.scale[j]=gain;
+        }
+    }
+    out.path=Path::dedicated;
+    return out;
+}
 struct Stamp {
     Settings config{};
     uint64_t publication{};

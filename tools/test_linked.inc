@@ -23,8 +23,22 @@ void linkedTest(const fs::path& out){
     auto time=mesh(3,"Eye");time.relative=false;time.keys[1].frame=10;
     auto a=std::make_shared<Model>();a->meshes={mesh(0,"Eye",.4f),mesh(1,"Eye_LOD1"),mesh(2,"eye"),time};
     auto b=std::make_shared<Model>();b->meshes={mesh(5,"Eye")};
-    std::array<SlotView,5> slots{};
+    std::array<SlotView,modelSlots> slots{};
     slots[0]={head,a,true};slots[2]={arm,b,true};slots[3]={other,b,true};
+    check(combo::table(WSK_ABI,sizeof(WSK_API))->features&WSK_INDEPENDENT_FACE,"independent face feature");
+    static_assert(modelSlots==6&&faceSlot==5);
+    auto facePreset=combo::parse("WSK1 test local * 0\ngroup g a 1 0 0 0\noption a\nkey 5 * * Eye 0.5\n");
+    check(facePreset.groups.at(0).options.at(0).keys.at(0).part==faceSlot,"independent face preset");
+    const char* face=R"(pl\f_face\face004\mod\f_face004)";
+    check(independentFacePath(face)&&independentFacePath("PL/M_FACE/FACE999/MOD/M_FACE999")&&
+          !independentFacePath("pl/f_face/face004/mod/f_face003")&&!independentFacePath("pl/f_face/face004/mod/m_face004")&&
+          !independentFacePath("pl/f_face/face004/mod/f_face004.bak")&&!independentFacePath(head),"face resource grammar");
+    {
+        auto withFace=slots;withFace[faceSlot]={face,b,true};
+        Outfit full(withFace);
+        check(full.rows.back().part==faceSlot&&full.rows.back().equipmentLabel.find("f_face004")!=std::string::npos&&
+              full.channels.groups.size()==5,"real helmet and independent face coexist");
+    }
     Outfit outfit(slots);
     auto& g=outfit.channels.groups.at(outfit.channels.byName.at(id));
     check(outfit.channels.groups.size()==4&&g.members.size()==3&&g.low==-.5f&&g.high==1.f,"merged members");
@@ -87,7 +101,7 @@ void linkedTest(const fs::path& out){
         auto copy=base;copy.ordinal=1;
         for(size_t i=1;i<copy.keys.size();++i)copy.keys[i].name+="_LOD2";
         model->meshes={base,copy};
-        std::array<SlotView,5> wear{};wear[1]={arm,model,true};Outfit test(wear);
+        std::array<SlotView,modelSlots> wear{};wear[1]={arm,model,true};Outfit test(wear);
         auto slot=catalog::templateIndex(t.id);
         for(auto& [name,index]:test.rows[0].matches[slot].keys){
             check(test.rows[1].matches[slot].keys.at(name+"_LOD2")==index,"automatic signal for split mesh");

@@ -1,4 +1,5 @@
 #pragma once
+#include "模型部位.hpp"
 #include <algorithm>
 #include <iterator>
 #include <string>
@@ -10,6 +11,7 @@ inline ArmorLabel armorLabel(std::string path){
     // WorldDiff uses the set directory verbatim, including gender-specific f_pl / m_pl IDs.
     std::replace(path.begin(),path.end(),'/','\\');
     for(auto& c:path)if(c>='A'&&c<='Z')c=char(c-'A'+'a');
+    if(independentFacePath(path))return {"独立脸模",path.substr(path.rfind('\\')+1)};
     constexpr std::string_view femaleRoot="pl\\f_equip\\",maleRoot="pl\\m_equip\\";
     bool female=path.starts_with(femaleRoot);
     if(!female&&!path.starts_with(maleRoot))return {"未知套装",{}};

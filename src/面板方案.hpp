@@ -1,4 +1,5 @@
 #pragma once
+#include "模型部位.hpp"
 #include "自动表情权重.hpp"
 #include "镜窗读数.hpp"
 #include "装备名称.hpp"
@@ -391,12 +392,12 @@ struct EquippedRow {
 inline std::string meshSignature(const Mesh& m);
 struct Outfit {
     linked::Index channels;
-    std::array<SlotView,5> slots{};
+    std::array<SlotView,modelSlots> slots{};
     std::vector<EquippedRow> rows;
     catalog::Matches combined;
     size_t keyCount=0;
     bool savePreview=false;
-    explicit Outfit(const std::array<SlotView,5>& worn={}):slots(worn){
+    explicit Outfit(const std::array<SlotView,modelSlots>& worn={}):slots(worn){
         std::vector<std::string_view> names;
         for(int part=0;part<int(slots.size());++part){
             const auto& slot=slots[part];if(!slot.model)continue;

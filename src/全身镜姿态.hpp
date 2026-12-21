@@ -1,10 +1,11 @@
 #pragma once
+#include "模型部位.hpp"
 #include "形态模型.hpp"
 #include <memory>
 #include <bitset>
 #include "场景光照.hpp"
 namespace sks::mirror {
-constexpr unsigned slots=5, boneLimit=256, rowLimit=256;
+constexpr unsigned slots=modelSlots, boneLimit=256, rowLimit=256;
 // Row-vector matrices from MT Framework. Only plain values cross the thread boundary.
 struct Matrix {float a[4][4];};
 // Only stable layout information crosses to the mirror. Slot and ordinal disambiguate

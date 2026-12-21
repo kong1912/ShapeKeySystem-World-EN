@@ -34,7 +34,7 @@ struct PoseReader {
                 if(e.actor!=actor||e.owner!=all[1].owner||!stillEquipped(i,e))return false;
                 auto& r=refs[i];
                 r.actor=actor;r.part=e.part;r.model=e.model;
-                r.owner=armor&&field<uintptr_t>(armor,0)==actor&&field<uintptr_t>(armor,offsets[i])==r.part;
+                r.owner=i<armorSlots&&armor&&field<uintptr_t>(armor,0)==actor&&field<uintptr_t>(armor,offsets[i])==r.part;
                 r.count=field<unsigned>(e.part,0x4a0);r.pose=field<uintptr_t>(e.part,0x4a8);
                 r.skeleton=field<uintptr_t>(e.model,0xa8);r.meshes=field<uintptr_t>(e.model,0xc8);
                 r.rows=field<unsigned>(e.model,0xd0);
@@ -164,9 +164,20 @@ struct PoseReader {
         }
         // A common root catches a partial equipment update even when each individual array was stable.
         const auto& main=b.pose[1];
-        if(!main.empty()&&layout->pieces[1].ids[0]==0)for(unsigned i=2;i<slots;i++){
+        if(!main.empty()&&layout->pieces[1].ids[0]==0)for(unsigned i=2;i<armorSlots;i++){
             if(b.pose[i].empty()||layout->pieces[i].ids[0]!=0)continue;
             for(unsigned j=0;j<3;j++)if(std::abs(main[0].a[3][j]-b.pose[i][0].a[3][j])>2.5f)return false;
+        }
+        // A face has a separate root near the neck. Only the shared head
+        // joint (ID 4, not array index 4) is comparable with the body.
+        if(!b.pose[faceSlot].empty()){
+            auto head=[&](unsigned i)->const Matrix*{
+                auto& ids=layout->pieces[i].ids;
+                for(size_t j=0;j<b.pose[i].size();++j)if(ids[j]==4)return &b.pose[i][j];
+                return nullptr;
+            };
+            auto a=head(1),f=head(faceSlot);
+            if(a&&f)for(unsigned j=0;j<3;j++)if(std::abs(a->a[3][j]-f->a[3][j])>2.5f)return false;
         }
         b.lens.ready=mainView(b.lens,origin)||mainView(b.lens,origin);
         b.lens.position=origin.position;b.lens.cosine=origin.x;b.lens.sine=origin.z;

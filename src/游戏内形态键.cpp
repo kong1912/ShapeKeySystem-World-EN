@@ -104,7 +104,8 @@ void log(const std::string& s){
             auto tick=GetTickCount64();
             if(!remote&&input.face&&tick>=nextSampleReport){nextSampleReport=tick+30000;
                 const auto& eyes=face.eyeSettings;
-                const char* path=eyes.path==eyelids::Path::oldPlugin?"original (no WMP face API)":
+                const char* path=eyes.path==eyelids::Path::dedicated?"independent face":
+                    eyes.path==eyelids::Path::oldPlugin?"original (no WMP face API)":
                     eyes.path==eyelids::Path::unknown?"original (WMP missing)":
                     eyes.path==eyelids::Path::unsupported?"original (unverified tables)":
                     eyes.path==eyelids::Path::native?"native":eyes.path==eyelids::Path::snapshot?"WMP":"original";

@@ -6,7 +6,7 @@
     // timeline cursor, manual weight or transient preview. The actor's own motion
     // still drives any saved motion cue.
     void resolvePeer(Driver& v,const std::shared_ptr<const Profile>& saved){
-        std::array<SlotView,5> worn{};
+        std::array<SlotView,modelSlots> worn{};
         for(unsigned i=0;i<v.parts.size();i++){
             auto& s=v.parts[i];auto& p=s.active;
             if(s.ready&&p.vb)worn[i]={p.id.path,p.model,true,s.epoch};
@@ -57,7 +57,7 @@
 #include "同场采样.inc"
 #include "同装观察.inc"
 #include "联机状态.inc"
-    std::array<uint64_t,5> sharedUntil{};
+    std::array<uint64_t,modelSlots> sharedUntil{};
     uint64_t frameTick{},neutralized{};
     void updateActors(uint64_t now){
         frameTick=now;
@@ -82,7 +82,7 @@
                 state=std::make_unique<Driver>();
                 state->subject=state->face.source=other;state->isolate.fill(true);
             }
-            for(unsigned j=0;j<5;j++){
+            for(unsigned j=0;j<modelSlots;j++){
                 Equipped e{};bool ok=equipped(other,j,e);
                 if(!ok&&!e.empty&&isolate[j])sharedUntil[j]=now+350;
                 auto& s=state->parts[j];
@@ -94,7 +94,7 @@
         }
         for(unsigned i=0;i<hunterLanes;i++)if(!used[i])visitors[i].reset();
         const unsigned extras=updateNPCs(now,used);
-        for(unsigned i=0;i<5;i++){
+        for(unsigned i=0;i<modelSlots;i++){
             // Lost roster evidence is not equivalent to a verified departure.
             // Suppress direct writes even past the normal transition grace.
             if(seen.count||seen.assembling||seen.unanchored||(seen.uncertain&&(isolate[i]||lastSelfRow)))sharedUntil[i]=now+350;

@@ -1,6 +1,20 @@
 // Synthetic Steam 421810 layout. No live module, game files or face records.
 void eyelidTest(){
     using namespace sks::eyelids;
+    {
+        auto settings=dedicatedSettings({.25f,-.5f,.6f,-.9f});
+        auto map=Map::prepare(settings.actual,settings.reference);
+        check(settings.enabled()&&map&&!map->identity,"dedicated eye spacing");
+        auto open=map->apply({.25f,-.5f,.6f,-.9f});
+        auto wink=map->apply({-.2f,-.2f,.6f,-.9f});
+        auto half=map->apply({.25f,-.125f,.15f,-.6f});
+        check(open&&wink&&half&&std::abs(open->gap(true)-1.43f)<1e-5f&&
+              std::abs(open->gap(false)-1.4f)<1e-5f&&wink->gap(true)==0&&wink->gap(false)==open->gap(false)&&
+              std::abs(half->gap(true)-.715f)<1e-5f&&std::abs(half->gap(false)-.7f)<1e-5f&&
+              open->gap(true,true)==.75f,"independent lids, single wink, partial and original");
+        check(!dedicatedSettings({.25f,.5f,.6f,-.9f}).enabled()&&
+              !dedicatedSettings({.25f,-.5f,NAN,-.9f}).enabled(),"implausible bind pose");
+    }
     const auto base=uintptr_t(GetModuleHandleW(nullptr));
     Bytes unit(0x1200),model(0x200),tracks(0xb0),table(24+393*32),rates(1600*16),rest(393*16);
     std::array<Bytes,4> keys;
