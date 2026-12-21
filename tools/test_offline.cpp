@@ -28,6 +28,7 @@ template<class T> void put(Bytes& b, size_t at, T v) {
 }
 template<class T> void add(Bytes& b, T v) { put(b, b.size(), v); }
 #include "test_eyelids.inc"
+#include "test_scene_exit.inc"
 void name(Bytes& b, const std::string& s) {
     add(b, uint16_t(s.size()));
     b.insert(b.end(), s.begin(), s.end());
@@ -840,7 +841,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
-        linkedTest(argv[1]);eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
+        sceneExitTest();linkedTest(argv[1]);eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);
         std::cout << "PASS World ShapeKeySystem " SKS_VERSION " offline tests\n";
         return 0;

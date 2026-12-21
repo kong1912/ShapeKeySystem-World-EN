@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <array>
 #include <cstdint>
+#include <cstddef>
 #include <cstring>
 #include "NPC身份.hpp"
 
@@ -39,6 +40,35 @@ struct GameReader {
         T v;std::memcpy(&v,reinterpret_cast<const void*>(a),sizeof v);return v;
     }
 };
+// A GUI registration can outlive its window during scene teardown. A failed
+// read must not look like a legitimate null manager, token or controller.
+// Use this reader for discovery and preview revalidation only, never per
+// ordinary NPC or hunter draw. All reads are local to this process.
+struct SceneSnapshotReader {
+    mutable bool failed{};
+    template<class T> static bool copy(uintptr_t address,T& value) noexcept {
+        if(address<0x10000||address>0x7ffffffeffffull-sizeof(T))return false;
+        const auto* source=reinterpret_cast<const void*>(address);
+        MEMORY_BASIC_INFORMATION page{};
+        if(!VirtualQuery(source,&page,sizeof(page))||page.State!=MEM_COMMIT||
+           (page.Protect&(PAGE_NOACCESS|PAGE_GUARD))||
+           address+sizeof(T)>reinterpret_cast<uintptr_t>(page.BaseAddress)+page.RegionSize)return false;
+        // VirtualQuery alone cannot cover a concurrent release.
+        SIZE_T copied{};
+        return ReadProcessMemory(GetCurrentProcess(),source,&value,sizeof(T),&copied)&&copied==sizeof(T);
+    }
+    template<class T> T get(uintptr_t address)const noexcept {
+        T v{};
+        if(!failed&&copy(address,v))return v;
+        failed=true;return {};
+    }
+    static bool windowVisible(uintptr_t window,uintptr_t expected) noexcept {
+        // A stale unrelated entry may coexist with a live second registration.
+        struct Header {uintptr_t type;uint32_t padding[3],flags;} h{};
+        static_assert(offsetof(Header,flags)==0x14);
+        return copy(window,h)&&h.type==expected&&(h.flags&16)!=0;
+    }
+};
 template<class Reader=GameReader> struct Scenes {
     uintptr_t base;
     Reader read{};
@@ -52,7 +82,9 @@ template<class Reader=GameReader> struct Scenes {
         auto armor=ptr(a+0xc928);return armor&&ptr(armor)==a;
     }
     bool visible(uintptr_t window)const{
-        return is(window,select)&&(word(window+0x14)&16)!=0;
+        if constexpr(requires{Reader::windowVisible(window,base+select);})
+            return Reader::windowVisible(window,base+select);
+        else return is(window,select)&&(word(window+0x14)&16)!=0;
     }
     bool recordCurrent(const ActorRef& a,uintptr_t row,uintptr_t token,uintptr_t hunterId)const{
         return row>=a.players+0x40&&row<a.players+0x40+16*0x740&&
@@ -94,17 +126,20 @@ template<class Reader=GameReader> struct Scenes {
         if(!a.gui||!(a.table=ptr(a.gui+0x278)))return {};
         auto n=word(a.gui+0x268),cap=word(a.gui+0x26c);
         if(!n||n>cap||cap>4096)return {};
+        // Reject an empty/hidden slot or a torn-down roster before walking
+        // unrelated GUI objects. Recheck the same row and window at commit.
+        a.players=ptr(base+0x500eca0);
+        if(!is(a.players,container))return {};
+        a.record=a.players+0x40;
+        if(!is(a.record,entry))return {};
+        a.token=ptr(a.record+8);a.actor=ptr(a.players+0x58);
+        if(!is(a.actor,hunter)||(word(a.actor+0x14)&0x12)!=0x12||!suit(a.actor))return {};
+        a.armor=ptr(a.actor+0xc928);a.controller=ptr(a.actor+0x126c8);
         for(unsigned reverse=n;reverse;--reverse){
             const unsigned i=reverse-1;
             auto candidate=ptr(a.table+i*8);
             if(!visible(candidate))continue;
             a.window=candidate;a.index=i;
-            a.players=ptr(base+0x500eca0);
-            if(!is(a.players,container))return {};
-            a.record=a.players+0x40;a.token=ptr(a.record+8);
-            a.actor=ptr(a.players+0x58);
-            if(!is(a.actor,hunter))return {};
-            a.armor=ptr(a.actor+0xc928);a.controller=ptr(a.actor+0x126c8);
             if(current(a)&&word(a.gui+0x268)==n&&word(a.gui+0x26c)==cap)return a;
             return {};
         }
@@ -168,12 +203,25 @@ struct LocalSeat {
         }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }
 };
+inline ActorRef discoverActor(uintptr_t base,const ActorRef& last,bool scan){
+    Scenes<SceneSnapshotReader> scene{base};
+    auto result=scene.foreground(last,scan);
+    return scene.read.failed?ActorRef{}:result;
+}
+inline bool previewCurrent(uintptr_t base,const ActorRef& ref){
+    Scenes<SceneSnapshotReader> scene{base};
+    return ref.preview()&&scene.current(ref)&&!scene.read.failed;
+}
 inline bool presentActor(const ActorRef& ref){
-    __try{return worldScene().current(ref);}
+    __try{
+        auto scene=worldScene();
+        if(ref.preview())return previewCurrent(scene.base,ref);
+        return scene.current(ref);
+    }
     __except(EXCEPTION_EXECUTE_HANDLER){return false;}
 }
 inline ActorRef primaryActor(const ActorRef& last,bool scan){
-    __try{return worldScene().foreground(last,scan);}
+    __try{return discoverActor(worldScene().base,last,scan);}
     __except(EXCEPTION_EXECUTE_HANDLER){return {};}
 }
 inline void readPeers(Roster& roster){
