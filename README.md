@@ -2,7 +2,9 @@
 
 让外观 MOD 自带的形态键跟随猎人的表情。角色眨眼、说话、转动视线时，插件会把游戏里的面部动作映射到模型上。你也可以单独调一个键，打开表情镜，从正面看效果。
 
-**正式版 1.1.0**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.1.0/ShapeKeySystem-World-v1.1.0.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
+**正式版 1.1.1**　[下载安装包](https://github.com/moon135246/ShapeKeySystem-World/releases/download/v1.1.1/ShapeKeySystem-World-v1.1.1.zip) · [发布页与校验文件](https://github.com/moon135246/ShapeKeySystem-World/releases/latest) · [详细使用说明](发布/使用说明.md)
+
+**顶点缓冲兼容**　如果旧版在带形态键的外观上反复显示「部位重试」，日志中出现 `unsupported vertex heap`，请更新至 1.1.1 并保持 DirectX 12 开启。无需为显卡单独配置外观。[测试与适用范围](docs/VALIDATION.md)
 
 **独立脸模**　克莱尔、隆等使用专用脸的猎人外观也能在脸部 MOD3 上使用形态键。面板区分脸部与头部，左右眼分别校准眨眼。[模型要求](#独立脸模)
 
@@ -18,7 +20,7 @@
 
 适用环境为 Windows x64、《怪物猎人：世界／冰原》Steam 15.23.00（build 421810）、Stracker's Loader 和 DirectX 12。
 
-> **需要配套的外观 MOD。** 1.1.0 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
+> **需要配套的外观 MOD。** 1.1.1 兼容 MHWKEYS v1。要让法线随表情变化，需要作者提供带动态法线的 [MHWKEYS v2](docs/MHWKEYS.md) 模型。游戏和表情镜都会使用这些数据。安装包不含外观、Blender 插件、面捕桥和示例录制。
 
 <p align="center">
   <img src="docs/images/panel.png" width="69%" alt="形态键面板中选中眼部和左眼闭合键">
@@ -32,7 +34,7 @@
 ### 1. 安装和打开
 
 1. 安装适用于当前游戏版本的 Stracker's Loader 及其前置，在游戏选项中开启 DX12。
-2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.1.0.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
+2. 退出游戏，下载并解压 **ShapeKeySystem-World-v1.1.1.zip**。将其中的 `nativePC` 合并到 `MonsterHunterWorld.exe` 所在的游戏根目录。最终应能找到 `nativePC/plugins/WorldShapeKeys.dll`。
 3. 按外观作者的说明安装带形态键的 MOD。在游戏里穿上对应外观，选档预览或进入据点后观察表情。使用内置方案时通常无需打开面板或保存设置。
 
 | 安装情况 | 打开面板 |
@@ -101,6 +103,8 @@ Hub 为可选项。接入后只由平台管理开关，形态键插件不会额�
 专用脸的自动眨眼按左右眼各自的静止间距换算。文件放在原有脸部路径，例如 `nativePC/pl/f_face/face004/mod/f_face004.mod3`。普通猎人继续使用捏脸校正。原版没有形态键的脸仍由游戏蒙皮，插件可以读取其表情，驱动其他带键部位。表情镜只预览本机可读取的模型。替换脸的发型、接缝和骨骼蒙皮需要外观作者处理。详见[实测范围](docs/VALIDATION.md)。
 
 ## 更新日志
+
+**1.1.1 · 2026-12-22**　修复部分设备上的「部位重试」和空占位网格引起的镜窗等待，补充部位失败原因，精简日志。
 
 **1.1.0 · 2026-12-21**　支持独立脸模、分区表情幅度与终末地方案，改进键名识别和过场恢复，降低插件查询形态键时的开销。
 
