@@ -5,7 +5,7 @@
         instance::suspend();
         for(unsigned i=0;i<parts.size();++i){
             auto& s=parts[i];auto& p=s.active;sharedUntil[i]=frameTick+350;
-            if(p.isolated||!p.vb||p.rows.empty())continue;
+            if(p.isolated||p.access!=VertexAccess::Default||!p.vb||p.rows.empty())continue;
             s.changed();
             if(gpu.broken||!valid(i,p))continue;
             try{
@@ -33,7 +33,12 @@
             bool stale=false,withdraw=false;
             try{
                 copies.clear();copies.reserve(batch.size());
-                for(auto& t:batch)copies.push_back(t.op);
+                for(auto& t:batch){
+                    const auto& p=t.slot().active;
+                    check(audit?(t.op.from==p.vb&&t.op.to==t.row->readback):
+                        (p.writable()&&t.op.to==p.vb&&t.op.from==t.row->upload),"unsafe vertex transfer");
+                    copies.push_back(t.op);
+                }
                 const auto start=Clock::now();
                 gpu.batch(copies,[&]{
 #ifdef SKS_INJECT_TEST
@@ -119,19 +124,14 @@
             try{
                 auto actual=r.mappedRead(gpu);++readbacks;
                 check(actual==r.last,"GPU pose readback mismatch");
+                const bool first=!s.lastAudit;
                 s.lastAudit=tick;s.auditRevision=t.revision;
                 r.auditSerial=r.serial;r.auditCRC=crc32(actual);r.auditAt=GetTickCount64();
                 if(t.driver!=this){++verified;continue;}
-                std::ostringstream evidence;
-                evidence<<"verified mode="<<localFrame.input.mode<<" uploads="<<r.serial<<" crc="<<r.auditCRC<<" basis="<<(actual==r.mesh->neutral)<<" row="<<r.mesh->ordinal<<" "<<std::setprecision(9);
-                for(auto& [name,value]:r.previous)if(value!=0)evidence<<name<<"="<<value<<" ";
-                log(evidence.str());
-                if(mirror::showing()&&(r.mesh->lod&1u)){
-                    localFrame.audited[t.index]=&r;
-                    log("mirror dx12 tick="+std::to_string(tick)+" upload="+std::to_string(r.serial)+" slot="+std::to_string(t.index)+" row="+std::to_string(r.mesh->ordinal)+" revision="+std::to_string(t.revision)+" generation="+std::to_string(generation)+
-                        " epoch="+std::to_string(s.epoch)+" xyz="+std::to_string(mirror::positionsCRC(*mirror::positions(actual,r.mesh->stride)))+
-                        (r.mesh->normalMode?" shading="+std::to_string(mirror::shadingCRC(*mirror::shadingStream(actual,r.mesh->stride))):""));
-                }
+                // Verify every scheduled readback. Log only the first success per mount.
+                if(first)log("verified mode="+localFrame.input.mode+" slot="+std::to_string(t.index)+
+                    " epoch="+std::to_string(s.epoch)+" row="+std::to_string(r.mesh->ordinal)+" crc="+std::to_string(r.auditCRC));
+                if(mirror::showing()&&(r.mesh->lod&1u))localFrame.audited[t.index]=&r;
             }catch(const std::exception& ex){
                 if(!gpu.broken&&!stillEquipped(t.index,s.active.id))s.changed();
                 else s.failed(tick,ex.what(),t.index);

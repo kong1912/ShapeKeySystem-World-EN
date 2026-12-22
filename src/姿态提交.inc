@@ -44,9 +44,13 @@
     void publish(){
         std::array<SlotView,modelSlots> worn{};
         unsigned errors=0,pendingSetup=0;
+        std::wstring issue;
         for(unsigned i=0;i<parts.size();++i){
             auto& slot=parts[i];auto& p=slot.active;
-            if(slot.retry.failures)++errors;
+            if(slot.retry.failures){
+                if(errors++)issue+=L"  ";
+                issue+=slotLabel(i);issue+=L" · ";issue+=describeFault(slot.fault);
+            }
             if(slot.waiting)++pendingSetup;
             // A missing, unkeyed or retired face is not an extra armor piece.
             // Do not publish its stale rows while the controller is rebuilding.
@@ -58,7 +62,9 @@
             std::lock_guard guard(panel.lock);
             panel.outfit=std::move(next);panel.resolve();
         }
-        status(gpu.broken?L"渲染重连":errors?L"部位重试":pendingSetup?L"绘制重试":L"");
+        std::lock_guard guard(panel.lock);
+        panel.partIssue=std::move(issue);
+        panel.health=gpu.broken?L"渲染重连":errors?L"部位重试":pendingSetup?L"绘制重试":L"";
     }
     void changeActor(const ActorRef& next){
         if(subject==next)return;

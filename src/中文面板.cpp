@@ -39,7 +39,7 @@ SurfaceBrushes surfaces[2];
 const SurfaceBrushes& brushes(){return surfaces[skin::appearance.panelLight()?1:0];}
 skin::Portrait* portrait{};
 int hoverZone=-1;
-std::wstring equipmentCaption,health;
+std::wstring equipmentCaption,health,partIssue,lastIssue;
 bool cancelDrag=false;
 constexpr int panelWidth=660,compactHeight=584,diagnosticHeight=685,advancedHeight=753;
 PanelData* data{};int dpi=96;bool ready=false,shownOnce=false;
@@ -217,10 +217,11 @@ bool eligible(const EquippedRow& row,const Key& k,int category,const std::wstrin
 }
 WSK_Target localTarget{};
 void sampleState(){
-    std::lock_guard guard(data->lock);current=data->effective;legacy=data->control;live=data->live;health=data->health;
+    std::lock_guard guard(data->lock);current=data->effective;legacy=data->control;live=data->live;health=data->health;partIssue=data->partIssue;
     localTarget={data->localId,data->localRevision};
 }
 std::wstring emptyEquipment(const Outfit* outfit){
+    if(!partIssue.empty())return partIssue;
     if(!outfit)return L"等待猎人";
     bool known=false,loading=false,mixed=false;ArmorLabel first;
     for(auto& slot:outfit->slots){
@@ -376,7 +377,7 @@ void reloadSlots(){
     }
     auto previous=selectedKey();opened.clear();filtered.clear();outfit=std::move(fresh);
     auto badge=embedded?logical(geometry.keyX(),6,76,26):logical(38,112,61,25);InvalidateRect(wnd,&badge,FALSE);
-    refreshCharacters();fillKeys(previous);tell(L"");
+    refreshCharacters();fillKeys(previous);tell(partIssue);
 }
 #include "联机面板.inc"
 void refreshStatus(){
@@ -386,6 +387,7 @@ void refreshStatus(){
     constexpr const wchar_t* modeNames[]={L"自动表情",L"手动权重",L"循环演示",L"游戏动作帧",L"已暂停"};
     for(int i=1;i<6;++i)if(live.mode==modes[i])modeLabel=modeNames[i-1];
     caption(LiveMode,health.empty()?modeLabel:health);
+    if(partIssue!=lastIssue){tell(partIssue);lastIssue=partIssue;}
     if(!expanded)return;
     if(diagnostic){refreshNetwork();return;}
     int region=std::clamp(sel(GainBox),0,int(GainCount)-1);

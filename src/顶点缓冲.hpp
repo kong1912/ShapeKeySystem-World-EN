@@ -5,6 +5,7 @@
 #include "形态模型.hpp"
 #include "镜窗读数.hpp"
 #include "设备归属.hpp"
+#include "顶点堆.hpp"
 
 namespace sks {
 using Microsoft::WRL::ComPtr;

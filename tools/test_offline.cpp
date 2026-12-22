@@ -3,6 +3,7 @@
 #define NOMINMAX
 #define SKS_EYE_TEST
 #include "版本.hpp"
+#include "顶点堆.hpp"
 #include "世界装备接口.hpp"
 #include "自动信号.hpp"
 #include "面板方案.hpp"
@@ -29,6 +30,7 @@ template<class T> void put(Bytes& b, size_t at, T v) {
 template<class T> void add(Bytes& b, T v) { put(b, b.size(), v); }
 #include "test_eyelids.inc"
 #include "test_scene_exit.inc"
+#include "test_vertex.inc"
 void name(Bytes& b, const std::string& s) {
     add(b, uint16_t(s.size()));
     b.insert(b.end(), s.begin(), s.end());
@@ -843,6 +845,7 @@ void profileTest(const fs::path& out) {
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2 || !fs::path(argv[1]).is_absolute()) throw std::runtime_error("expected an absolute build output directory");
+        vertexPolicyTest();
         sceneExitTest();linkedTest(argv[1]);eyelidTest(); baseLayerTest(); templateRestTest(); takeoverRestTest();
         regionalTest(argv[1]);extensionTest();passiveTest();passiveRosterTest();wakeTest();
         npcEquipmentTest(); pickerTest(); namesTest(argv[1]); shortcutTest(); cinematicTest(); modelTest(); normalTest(); timeTest(); upwardGazeTest(); profileTest(argv[1]); mizukiTest(argv[1]);

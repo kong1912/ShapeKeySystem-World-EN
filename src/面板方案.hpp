@@ -482,7 +482,7 @@ struct PanelData {
     std::shared_ptr<const Outfit> outfit=std::make_shared<Outfit>();
     std::shared_ptr<const Profile> profile=std::make_shared<Profile>();
     std::shared_ptr<const Control> control=std::make_shared<Control>();
-    std::wstring health=L"等待驱动";
+    std::wstring health=L"等待驱动",partIssue;
     uint64_t revision=0,reloadRequest=0;
     uint64_t neutralRequest=0,previewStart=0;RowId previewRow{};std::set<RowId> previewRows;
     uint64_t localId{},localRevision{};

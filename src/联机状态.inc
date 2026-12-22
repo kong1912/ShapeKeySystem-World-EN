@@ -1,9 +1,19 @@
     uint64_t nextDiagnostic{};
+    static const wchar_t* slotLabel(size_t index){
+        constexpr const wchar_t* names[]={L"头部",L"身体",L"腕部",L"腰部",L"腿部",L"脸部"};
+        return index<std::size(names)?names[index]:L"装备";
+    }
     static const wchar_t* describeFault(std::string_view why){
         auto found=[&](const char* word){return why.find(word)!=why.npos;};
         if(found("NPC alias"))return L"差分缓存已变化";
         if(found("memory limit"))return L"独立缓冲已达上限";
         if(found("basis")||found("neutral")||found("contents changed"))return L"中性顶点不符";
+        if(found("readback heap"))return L"回读堆不能作顶点源";
+        if(found("vertex heap query"))return L"顶点堆查询失败";
+        if(found("vertex heap"))return L"顶点堆不兼容";
+        if(found("vertex description")||found("vertex resource mismatch"))return L"顶点资源不符";
+        if(found("unsafe vertex"))return L"顶点写入已拦截";
+        if(found("renderer"))return L"等待独立绘制";
         if(found("readback"))return L"显卡读回异常";
         if(found("device")||found("queue"))return L"渲染设备变化";
         if(found("geometry"))return L"网格无法唯一匹配";
@@ -32,7 +42,7 @@
         for(auto& s:d.parts){
             auto& p=s.active;
             if(s.retry.failures&&!row.retries){
-                row.fault=describeFault(s.fault);row.retries=s.retry.failures;
+                row.fault=std::wstring(slotLabel(&s-d.parts.data()))+L" · "+describeFault(s.fault);row.retries=s.retry.failures;
                 row.wait=s.retry.due>now?s.retry.due-now:0;
             }
             if(!s.ready){

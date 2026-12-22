@@ -12,6 +12,13 @@ struct Part {
     ComPtr<ID3D12Resource> vb,source;std::vector<Region> rows;
     uint64_t poseTag{};
     instance::Routes routes;bool isolated{};
+    VertexAccess access=VertexAccess::Reject;
+    bool privateOnly()const{return access==VertexAccess::SourceOnly;}
+    bool writable()const{
+        if(!vb||access==VertexAccess::Reject)return false;
+        if(!isolated)return !privateOnly()&&vb.Get()==id.resource;
+        return source&&source.Get()==id.resource&&source!=vb&&vb->GetGPUVirtualAddress()!=id.va;
+    }
     std::vector<PairStats> pairs;
     FileStamp stamp{};uint64_t generation=0,reload=0;
 };
@@ -21,11 +28,13 @@ struct Slot {
     Retry retry;Visibility visibility;std::string fault;
     bool ready=false,absent=false,loading=false;uint64_t epoch=0,next=0,lastAudit=0,lastError=0,auditRevision=0;
     Equipped attempt{};
+    uint64_t heapLogDue{};
+    const char* stage="scan";
     // Equipment changes are expected while hovering a different save or layered set.
     // Stop using this generation now and re-resolve on the next tick, without retry debt.
     void changed(){waiting.reset();ready=false;absent=false;next=0;retry.clear();}
     void failed(uint64_t now,const char* why,unsigned index){
-        if(!retry.failures||now-lastError>=10000){log("slot "+std::to_string(index)+" suspended: "+why);lastError=now;}
+        if(!retry.failures||now-lastError>=10000){log("slot "+std::to_string(index)+" suspended: "+why+" step="+stage);lastError=now;}
         ready=false;fault=why;retry.fail(now);next=retry.due;
     }
 };
@@ -286,6 +295,7 @@ struct Runtime : Driver {
         try{
             gpu.queue.Attach(renderQueue());check(bool(gpu.queue),"queue not ready");
             gpu.open();++generation;deviceRetry.clear();
+            log(vertexArchitecture(gpu.device.Get()));
             log("connected to World 421810 DX12 game queue generation="+std::to_string(generation)+
                 " deviceSplit="+std::to_string(!DeviceOwners::same(gpu.device.Get(),gpu.owners->childDevice.Get()))+
                 " mhwss_queue="+std::to_string(gpu.owners->wrapped(gpu.queue.Get()))+
@@ -302,6 +312,7 @@ struct Runtime : Driver {
     void refresh(Driver& actor,unsigned index,uint64_t now){
         const auto& subject=actor.subject;auto& parts=actor.parts;
         auto& slot=parts[index];auto& old=slot.active;Equipped e{};
+        slot.stage="equipment";
         if(!equipped(subject,index,e,actor.costume&&index<armorSlots?&actor.costume->wear[index]:nullptr)){
             slot.loading=e.loading;
             slot.waiting.reset();slot.ready=false;slot.absent=false;slot.next=now+50;
@@ -318,7 +329,7 @@ struct Runtime : Driver {
             if(old.id.model&&!sameResource(old.id,e)){remember(old);old={};slot.ready=false;}
         }
         if(!slot.retry.ready(now))return;
-        slot.next=now+250;
+        slot.next=now+250;slot.stage="file";
         ScanFile standalone{};ScanFile* shared=nullptr;
         if(inRosterScan)for(auto& f:scanFiles)if(f.matches(e)){shared=&f;break;}
         if(!shared){
@@ -331,14 +342,14 @@ struct Runtime : Driver {
         }
         const auto& file=shared->file;
         auto stamp=shared->stamp;
-        if(slot.ready&&(!old.model||isolate==old.isolated)&&sameResource(old.id,e)&&old.generation==generation&&old.stamp==stamp&&
+        if(slot.ready&&(!old.model||(isolate||old.privateOnly())==old.isolated)&&sameResource(old.id,e)&&old.generation==generation&&old.stamp==stamp&&
             (old.reload==lastReload||e.masked())){
             // Masked paths are content-addressed. Their independent background
             // review will revoke the link on any discrepancy. No reread here
             // may substitute unverified bytes for the still-mounted model.
             old.reload=lastReload;return;
         }
-        if(auto* q=slot.waiting.get();q&&(!isolate||q->generation!=generation||q->reload!=lastReload||
+        if(auto* q=slot.waiting.get();q&&((!isolate&&!q->privateOnly())||q->generation!=generation||q->reload!=lastReload||
                 !sameResource(q->id,e)||q->stamp!=stamp))slot.waiting.reset();
         bool resume=bool(slot.waiting);
         if(resume&&!prepareRenderer(now,true)){
@@ -362,26 +373,52 @@ struct Runtime : Driver {
         }
         else check(stamp.modified==FileStamp{}.modified,"model is still being written");
         check(stamp==stampOf(file),"model changing");
-        if(slot.ready&&isolate==old.isolated&&old.generation==generation&&sameResource(old.id,e)&&old.model==candidate.model){
+        if(slot.ready&&(isolate||old.privateOnly())==old.isolated&&old.generation==generation&&sameResource(old.id,e)&&old.model==candidate.model){
             old.reload=lastReload;old.stamp=stamp;return;
         }
         // Only a proven equipment channel warrants preparing a faceless NPC.
         // It must pass the same basis, isolated view and geometry checks.
         if(candidate.model&&(!subject.nonPlayer()||actor.npcPoseReady||
            (isolate&&std::any_of(candidate.model->meshes.begin(),candidate.model->meshes.end(),combo::hasEquipment)))){
+            slot.stage="retain";
             check(e.resource&&e.va,"waiting for keyed vertex buffer");
             auto& vb=candidate.vb;
             if(!resume)vb.Attach(retainBuffer(index,e));
             check(bool(vb),"vertex resource disappeared");
-            auto desc=vb->GetDesc();
-            check(desc.Dimension==D3D12_RESOURCE_DIMENSION_BUFFER&&vb->GetGPUVirtualAddress()==e.va&&desc.Width>=e.size,"vertex resource mismatch");
+            slot.stage="heap";
+            const auto desc=vb->GetDesc();
             D3D12_HEAP_PROPERTIES heap{};D3D12_HEAP_FLAGS flags{};
-            dx(vb->GetHeapProperties(&heap,&flags),"vertex heap");check(heap.Type==D3D12_HEAP_TYPE_DEFAULT,"unsupported vertex heap");
+            const auto hr=vb->GetHeapProperties(&heap,&flags);
             const auto owner=gpu.owners->match(vb.Get());
-            check(owner!=DeviceOwners::Match::None,"different render device");
-            if(gpu.owners->mhwss||owner==DeviceOwners::Match::Child)
-                log("vertex slot="+std::to_string(index)+" device="+(owner==DeviceOwners::Match::Child?"readback":"queue")+
-                    " mhwss_vb="+std::to_string(gpu.owners->wrapped(vb.Get())));
+            const auto node=gpu.queue->GetDesc().NodeMask;
+            const auto policy=vertexPolicy(heap,flags,desc,node);
+            const bool layout=desc.Dimension==D3D12_RESOURCE_DIMENSION_BUFFER&&
+                vb->GetGPUVirtualAddress()==e.va&&desc.Width>=e.size;
+            const char* reject=FAILED(hr)?"vertex heap query failed":
+                owner==DeviceOwners::Match::None?"different render device":
+                !layout?"vertex resource mismatch":policy.reason;
+            if((reject||policy.access==VertexAccess::SourceOnly||owner==DeviceOwners::Match::Child)&&now>=slot.heapLogDue){
+                slot.heapLogDue=now+10000;
+                std::ostringstream line;
+                line<<"vertex-heap slot="<<index<<" path="<<e.path<<" generation="<<generation
+                    <<" type="<<unsigned(heap.Type)<<"("<<heapLabel(heap.Type)<<") cpu="<<heap.CPUPageProperty
+                    <<" pool="<<heap.MemoryPoolPreference<<" flags="<<unsigned(flags)
+                    <<" nodes="<<heap.CreationNodeMask<<"/"<<heap.VisibleNodeMask<<" queueNode="<<node
+                    <<" dim="<<desc.Dimension<<" layout="<<desc.Layout
+                    <<" resourceFlags="<<unsigned(desc.Flags)<<" bytes="<<desc.Width<<" needed="<<e.size
+                    <<" hr="<<std::hex<<unsigned(hr)<<std::dec
+                    <<" device="<<(owner==DeviceOwners::Match::Child?"readback":owner==DeviceOwners::Match::None?"foreign":"queue")
+                    <<" mhwss_vb="<<gpu.owners->wrapped(vb.Get())
+                    <<" route="<<(reject?"reject":isolate||policy.access==VertexAccess::SourceOnly?"private":"direct");
+                if(reject)line<<" reason="<<reject;
+                log(line.str());
+            }
+            dx(hr,"vertex heap query failed");
+            if(reject)throw std::runtime_error(reject);
+            if(resume)check(candidate.access==policy.access,"vertex heap changed during preparation");
+            candidate.access=policy.access;
+            candidate.isolated=isolate||candidate.privateOnly();
+            slot.stage="basis-read";
             if(resume){
                 // Recheck the one saved neutral image once, not once per retry.
                 for(auto& row:candidate.rows){
@@ -397,24 +434,27 @@ struct Runtime : Driver {
                 row.eyeAndMouth=std::ranges::all_of(legacyMeters(mesh),[](const Key* k){return k!=nullptr;});
                 row.upload=gpu.buffer(n,D3D12_HEAP_TYPE_UPLOAD);row.readback=gpu.buffer(n,D3D12_HEAP_TYPE_READBACK);
                 ++renderer.basisReads;row.last=row.checkedRead(gpu,vb.Get(),[&]{return valid(index,candidate);});
-                check(row.last==mesh.neutral||known(candidate,old,row),"GPU basis differs from installed MOD3");
-                log(std::string(e.path)+" row="+std::to_string(mesh.ordinal)+" vertices="+std::to_string(mesh.count)+" keys="+std::to_string(mesh.keys.size()-1)+" gpuBasisCRC="+std::to_string(crc32(row.last))+" fileBasisCRC="+std::to_string(row.basisCRC)+
-                    (mesh.normalMode?" normalMode="+std::to_string(mesh.normalMode):""));
+                check(row.last==mesh.neutral||(!candidate.privateOnly()&&known(candidate,old,row)),"GPU basis differs from installed MOD3");
                 candidate.rows.push_back(std::move(row));
             }
-            if(isolate){
+            if(candidate.isolated){
+                slot.stage="neutral";
                 // Clear only a verified, previously plugin-written pose. All
                 // subsequent poses live on actor-specific GPU allocations.
                 std::vector<CopyOp> restore;
-                for(auto& row:candidate.rows)if(row.last!=row.mesh->neutral)
+                for(auto& row:candidate.rows)if(row.last!=row.mesh->neutral){
+                    check(candidate.access==VertexAccess::Default,"read-only vertex restore forbidden");
                     restore.push_back(row.stage(vb.Get(),row.mesh->neutral));
+                }
                 if(!restore.empty()){
                     gpu.batch(restore,[&]{return valid(index,candidate);});
                     for(auto& row:candidate.rows)row.last=row.mesh->neutral;
                     if(old.vb==vb)for(auto& r:old.rows){r.last=r.mesh->neutral;r.clearMirrorPose();r.evaluated=false;}
                     forget(PoseTag::read(vb.Get()));
                 }
+                slot.stage="renderer";
                 if(waitingForRenderer(slot,candidate,now))return;
+                slot.stage="private-view";
                 candidate.source=vb;
                 // IA still indexes from the original stream origin. No draw can reach
                 // bytes beyond the last validated keyed window (indices checked in decodeModel).
@@ -425,6 +465,8 @@ struct Runtime : Driver {
                 if(!slot.ready&&old.isolated)old.routes.clear();
                 std::shared_ptr<instance::DrawUse> lease;
                 auto owned=instance::Views::acquire(gpu,vb.Get(),subject,index,extent,generation,lease);
+                check(owned&&owned!=vb&&owned->GetGPUVirtualAddress()!=e.va,"aliased private vertex buffer");
+                slot.stage="geometry";
                 std::vector<CopyOp> init;
                 for(auto& row:candidate.rows){
                     instance::Route route;
@@ -435,12 +477,23 @@ struct Runtime : Driver {
                     candidate.routes.push_back(route);
                     init.push_back(row.stage(owned.Get(),row.mesh->neutral));
                 }
+                slot.stage="private-init";
                 gpu.batch(init,[&]{return valid(index,candidate);});
                 vb=std::move(owned);
-                log(std::string("instance ready ")+(subject.nonPlayer()?"npc"+std::to_string(subject.character.number):subject.peer()?"peer":"local")+" slot="+std::to_string(index));
             }
         }
+        slot.stage="publish";
         check(valid(index,candidate),"candidate expired");
+        if(candidate.vb){
+            check(candidate.writable(),"unsafe vertex destination");
+            size_t keys=0;
+            for(const auto& row:candidate.rows)keys+=row.mesh->keys.size()-1;
+            log("vertex-ready slot="+std::to_string(index)+" path="+e.path+
+                " epoch="+std::to_string(slot.epoch+1)+" generation="+std::to_string(generation)+
+                " route="+(candidate.isolated?"private":"direct")+" rows="+
+                std::to_string(candidate.rows.size())+" keys="+std::to_string(keys)+
+                " source_only="+std::to_string(candidate.privateOnly()));
+        }
         if(!candidate.isolated&&candidate.vb)candidate.poseTag=PoseTag::mount(candidate.vb.Get());
         if(index==faceSlot&&candidate.model)
             log(std::string("independent face slot=5 source=7 ")+e.path+" rows="+std::to_string(candidate.rows.size())+
@@ -448,6 +501,7 @@ struct Runtime : Driver {
         if(e.placeholder&&candidate.model)
             log(std::string("face-mounted helmet slot=0 source=7 ")+e.path+" rows="+std::to_string(candidate.rows.size())+
                 " bones="+std::to_string(e.mountCount)+" face="+(e.mountType==npc::storyFace?"uPlFace":"uFacialModel"));
+        slot.stage="active";
         if(slot.retry.failures)log("slot "+std::to_string(index)+" recovered");
         if(old.vb!=candidate.vb&&old.vb!=candidate.source)remember(old);
         old=std::move(candidate);++slot.epoch;slot.ready=true;slot.retry.clear();slot.lastAudit=0;
