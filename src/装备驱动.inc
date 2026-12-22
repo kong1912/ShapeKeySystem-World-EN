@@ -12,6 +12,7 @@ struct Part {
     ComPtr<ID3D12Resource> vb,source;std::vector<Region> rows;
     uint64_t poseTag{};
     instance::Routes routes;bool isolated{};
+    EmptyQuad emptyQuad{};
     VertexAccess access=VertexAccess::Reject;
     bool privateOnly()const{return access==VertexAccess::SourceOnly;}
     bool writable()const{
@@ -159,6 +160,7 @@ struct Runtime : Driver {
             auto invalidate=[&]{channel->latest.store({});reader.lastGood=0;reader.lighting={};};
             if(gpu.broken){invalidate();return;}
             std::array<Equipped,modelSlots> all{};
+            std::array<EmptyQuad,modelSlots> emptyQuads{};
             for(unsigned i=0;i<parts.size();i++){
                 auto& s=parts[i];
                 if(i==faceSlot&&(!s.ready||s.active.rows.empty()))continue;
@@ -169,6 +171,7 @@ struct Runtime : Driver {
                 }
                 if(s.active.generation!=generation||!stillEquipped(i,s.active.id)){invalidate();return;}
                 all[i]=s.active.id;
+                if(!s.active.model)emptyQuads[i]=s.active.emptyQuad;
             }
             // Mirror the same LOD shown by the independent renderer, across all
             // equipped parts. No profile, path, material or vertex count is fixed.
@@ -207,7 +210,7 @@ struct Runtime : Driver {
                 }
             }
             mirror::Body body;
-            if(!reader.collect(all.data(),body,generation,lastReload,layout,channel->lightsWanted.load())){
+            if(!reader.collect(all.data(),body,generation,lastReload,layout,channel->lightsWanted.load(),emptyQuads)){
                 if(!reader.lastGood||GetTickCount64()-reader.lastGood>85)invalidate();
                 return;
             }
@@ -227,6 +230,7 @@ struct Runtime : Driver {
         fs::path file;
         FileStamp stamp;
         std::shared_ptr<Model> model;
+        EmptyQuad emptyQuad{};
         bool read{};
         bool matches(const Equipped& e) const{
             return id.attachment.digest==e.attachment.digest&&!strcmp(id.rendered(),e.rendered())&&id.model==e.model&&id.backing==e.backing&&id.resource==e.resource&&id.va==e.va&&
@@ -360,20 +364,24 @@ struct Runtime : Driver {
         candidate.isolated=isolate;
         if(resume){candidate=std::move(*slot.waiting);slot.waiting.reset();}
         else if(stamp.size){
-            if(shared->read){candidate.model=shared->model;++fileShares;}
+            if(shared->read){candidate.emptyQuad=shared->emptyQuad;candidate.model=shared->model;++fileShares;}
             else{
                 ++fileReads;
                 if(e.masked()){
                     auto bytes=readModelFile(file);
                     check(e.attachment.digest==npc::hash(bytes.data(),bytes.size()),"NPC alias changed before decode");
                     candidate.model=cache.loadBytes(file,true,std::move(bytes));
-                }else candidate.model=cache.reload(file);
+                }else{
+                    auto bytes=readModelFile(file);
+                    candidate.emptyQuad=shared->emptyQuad=emptyQuadLayout(bytes);
+                    candidate.model=cache.loadBytes(file,false,std::move(bytes));
+                }
                 shared->model=candidate.model;shared->read=true;
             }
         }
         else check(stamp.modified==FileStamp{}.modified,"model is still being written");
         check(stamp==stampOf(file),"model changing");
-        if(slot.ready&&(isolate||old.privateOnly())==old.isolated&&old.generation==generation&&sameResource(old.id,e)&&old.model==candidate.model){
+        if(slot.ready&&(isolate||old.privateOnly())==old.isolated&&old.generation==generation&&sameResource(old.id,e)&&old.model==candidate.model&&old.emptyQuad==candidate.emptyQuad){
             old.reload=lastReload;old.stamp=stamp;return;
         }
         // Only a proven equipment channel warrants preparing a faceless NPC.

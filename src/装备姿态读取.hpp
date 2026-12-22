@@ -19,7 +19,8 @@ struct PoseReader {
         lighting={};
         if(layout||visibility.file){layout.reset();visibility.close();lastGood=0;last={};}
     }
-    static bool refs(const Equipped* all,Refs& refs,Origin& origin){
+    using EmptyQuads=std::array<EmptyQuad,slots>;
+    static bool refs(const Equipped* all,Refs& refs,Origin& origin,const EmptyQuads& emptyQuads){
         __try{
             auto actor=presentActor(all[1].owner)&&!all[1].owner.peer()?all[1].actor:0;
             if(!actor)return false;
@@ -40,7 +41,9 @@ struct PoseReader {
                 r.rows=field<unsigned>(e.model,0xd0);
                 if(!r.meshes||!r.rows||r.rows>rowLimit)return false;
                 // A placeholder helmet still publishes unused native facial joints, some with NaNs.
-                if(r.rows==1&&field<uint16_t>(r.meshes,2)<=3&&field<unsigned>(r.meshes,32)<=3){
+                const auto& hint=emptyQuads[i];
+                const bool quad=r.rows==1&&matchesEmptyQuad(hint,{reinterpret_cast<const uint8_t*>(r.meshes),80});
+                if(quad||(r.rows==1&&field<uint16_t>(r.meshes,2)<=3&&field<unsigned>(r.meshes,32)<=3)){
                     r.count=0;r.pose=0;r.skeleton=0;
                 }else if(!r.pose||!r.skeleton||!r.count||r.count>boneLimit)return false;
             }
@@ -128,9 +131,9 @@ struct PoseReader {
                    !memcmp(scene.params.data(),src,bytes)&&presentActor(owner);
         }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
     }
-    bool collect(const Equipped* all,Body& b,uint64_t generation,uint64_t reload,std::span<const KeyedMesh> keyed,bool wantScene=false){
+    bool collect(const Equipped* all,Body& b,uint64_t generation,uint64_t reload,std::span<const KeyedMesh> keyed,bool wantScene=false,const EmptyQuads& emptyQuads={}){
         Refs current{};Origin origin{};
-        if(!refs(all,current,origin))return false;
+        if(!refs(all,current,origin,emptyQuads))return false;
         bool changed=!layout||last!=current||generation!=lastGeneration||reload!=lastReload||!std::ranges::equal(layout->keyed,keyed);
         if(!changed)for(unsigned i=0;i<slots;i++)if(layout->pieces[i].path!=all[i].path){changed=true;break;}
         if(changed){
@@ -146,14 +149,14 @@ struct PoseReader {
         bool complete=false;
         for(int attempt=0;attempt<3&&!complete;attempt++){
             if(attempt){
-                Refs again{};if(!refs(all,again,origin)||again!=current)return false;
+                Refs again{};if(!refs(all,again,origin,emptyQuads)||again!=current)return false;
             }
             for(unsigned i=0;i<slots;i++)if(!matrices(current[i],b.pose[i].data(),false))return false;
             MemoryBarrier();
             complete=true;
             for(unsigned i=0;i<slots;i++)if(!matrices(current[i],b.pose[i].data(),true)){complete=false;break;}
             Refs end{};Origin finish{};
-            if(!refs(all,end,finish)||end!=current)return false;
+            if(!refs(all,end,finish,emptyQuads)||end!=current)return false;
             if(origin.position!=finish.position||origin.x!=finish.x||origin.z!=finish.z)complete=false;
         }
         if(!complete)return false;

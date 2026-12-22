@@ -72,6 +72,34 @@ inline Bytes readModelFile(const std::filesystem::path& path) {
     Bytes bytes(static_cast<size_t>(length)); f.seekg(0); check(bool(f.read(reinterpret_cast<char*>(bytes.data()),length)),"read failed");
     return bytes;
 }
+// A UV-only degenerate quad can carry an unused facial rig with invalid matrices.
+// Hint for the mirror only. Do not classify by size alone or change the game's draw.
+using EmptyQuad=std::array<uint8_t,24>;
+inline EmptyQuad emptyQuadLayout(std::span<const uint8_t> b){
+    if(b.size()<104||at<uint32_t>(b,0)!=0x444f4d||at<uint16_t>(b,4)!=237||at<uint16_t>(b,8)!=1)return {};
+    auto table=at<uint64_t>(b,72),vb=at<uint64_t>(b,80),ib=at<uint64_t>(b,88),tail=at<uint64_t>(b,96);
+    if(table<104||table>vb||vb>ib||ib>tail||tail>b.size()||vb-table<80||ib-vb!=128||
+       tail-ib!=12||b.size()-tail>24)return {};
+    auto row=b.subspan(table,80);
+    if(at<uint16_t>(row,2)!=4||row[14]!=32||at<uint32_t>(row,32)!=6||
+       at<uint32_t>(row,16)||at<uint32_t>(row,20)||at<uint32_t>(row,28)||at<uint32_t>(row,36))return {};
+    for(unsigned i=0;i<6;i++)if(at<uint16_t>(b,ib+2*i)>=4)return {};
+    const auto* first=b.data()+vb;
+    for(unsigned i=0;i<12;i++)if(first[i]!=0)return {};
+    for(unsigned i=1;i<4;i++){
+        const auto* p=first+32*i;
+        if(memcmp(first,p,20)||memcmp(first+24,p+24,8))return {};
+    }
+    // The engine replaces the on-disk layout hash at +24 with an internal index.
+    EmptyQuad hint{};
+    memcpy(hint.data(),row.data(),hint.size());
+    return hint;
+}
+// Match stable fields only. The runtime rewrites the layout hash at +24.
+inline bool matchesEmptyQuad(const EmptyQuad& hint,std::span<const uint8_t> row){
+    return hint[2]==4&&row.size()>=40&&!memcmp(hint.data(),row.data(),hint.size())&&
+        !at<uint32_t>(row,28)&&at<uint32_t>(row,32)==6&&!at<uint32_t>(row,36);
+}
 inline Model decodeModel(std::span<const uint8_t> b,bool maskedNpc=false) {
     check(at<uint32_t>(b,0)==0x444f4d && at<uint16_t>(b,4)==237,"not MOD3 v237");
     const auto n=at<uint16_t>(b,8);
