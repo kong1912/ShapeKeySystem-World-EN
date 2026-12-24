@@ -282,6 +282,7 @@ struct FacePose : FaceCenters {
     }
     float strength=1;RawFace accepted{};Clock::time_point lastAccepted{};
     uint64_t mismatches=0,holds=0,commits=0,resetReads=0,blockedPivots=0;
+    mutable uint64_t updatingReuses=0;
     void resetNeutral(){
         neutral={};expressionNeutral={};mouthCenter={};accepted={};lastAccepted={};
         originalCenters={};original={};lids={};confirmedPose={};
@@ -397,9 +398,18 @@ struct FacePose : FaceCenters {
         }
         return eyelids::capture({sizeof(eyelids::Request),1,s.actor,s.face,s.model,s.skeleton,s.pose,s.count,0},stamp,source.preview());
     }
-    bool sameEyes(const Identity& s)const{
+    // Present only data that already passed both reads. The provider can
+    // start the next animation update even between GPU staging and drawing.
+    // Do not let a busy writer drop the whole outfit back to its basis.
+    bool canPresentFace(const Identity& s)const{
+        if(!s.sameRig(rig))return false;
         eyelids::Stamp now;
-        return s.sameRig(rig)&&eyeStamp(s,now)&&now.config==eyeSettings;
+        if(eyeStamp(s,now))return now.config==eyeSettings;
+        if(!s.pose||!hasConfirmed||!accepted.valid.any()||!now.updatingTarget(eyeSettings))return false;
+        const auto age=Clock::now()-lastAccepted;
+        if(age<Clock::duration::zero()||age>std::chrono::milliseconds(64))return false;
+        ++updatingReuses;
+        return true;
     }
     static eyelids::Four heights(const Snapshot& frame){
         return {frame[21].xyz[1],frame[25].xyz[1],frame[34].xyz[1],frame[38].xyz[1]};
@@ -523,7 +533,7 @@ struct FacePose : FaceCenters {
     }
     bool hold(const Identity& s,RawFace& out){
         const auto age=std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-lastAccepted).count();
-        strength=holdStrength(lastAccepted!=Clock::time_point{}&&sameEyes(s),age);
+        strength=holdStrength(lastAccepted!=Clock::time_point{}&&canPresentFace(s),age);
         if(strength>0){out=accepted;++holds;return out.valid.any();}
         return false;
     }

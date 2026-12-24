@@ -68,7 +68,7 @@ void log(const std::string& s){
                 // A pose pointer may flip buffers. The live person, attachment
                 // and skeleton must still be the one that produced this sample.
                 auto& f=actor.faceWindow;
-                input.face=f.good&&face.sameEyes(face.liveIdentity())&&f.owner.sameRig(face.rig)&&
+                input.face=f.good&&face.canPresentFace(face.liveIdentity())&&f.owner.sameRig(face.rig)&&
                     (!subject.nonPlayer()||(f.owner.face&&face.npcRig.compatible&&f.data.valid.any()));
                 f.used=input.face;
                 if(input.face){
@@ -111,7 +111,7 @@ void log(const std::string& s){
                     eyes.path==eyelids::Path::native?"native":eyes.path==eyelids::Path::snapshot?"WMP":"original";
                 log(std::string("lids source=")+path+" map="+(face.eyeMap.identity?"identity":"reference")+
                     " credible="+std::to_string(face.calibration.credible)+" generation="+std::to_string(face.generation));
-                log("face snapshots committed="+std::to_string(face.commits)+" changedDuringRead="+std::to_string(face.mismatches)+" held="+std::to_string(face.holds)+" resetCandidates="+std::to_string(face.resetReads)+" stableResetRejected="+std::to_string(face.blockedPivots));}
+                log("face snapshots committed="+std::to_string(face.commits)+" changedDuringRead="+std::to_string(face.mismatches)+" held="+std::to_string(face.holds)+" resetCandidates="+std::to_string(face.resetReads)+" stableResetRejected="+std::to_string(face.blockedPivots)+" wmpBusyReuses="+std::to_string(face.updatingReuses));}
         }else if(input.mode=="play"){
             float t=fmodf(std::chrono::duration<float>(Clock::now()-started).count(),config.length);
             sample(config.tracks,t,w);absolute=t*24;input.hasTime=true;

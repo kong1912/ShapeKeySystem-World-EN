@@ -88,7 +88,7 @@ struct Driver {
         if(!expected.face)return true;
         if(!FacePose::currentOwner(subject,expected))return false;
         if(subject.nonPlayer())return true;
-        return solvedGeneration==face.generation&&face.sameEyes(face.liveIdentity());
+        return solvedGeneration==face.generation&&face.canPresentFace(face.liveIdentity());
     }
     bool idleCandidate(uint64_t now){
         uint64_t draw=0;

@@ -40,6 +40,15 @@ struct Stamp {
     Settings config{};
     uint64_t publication{};
     Four y{};
+    bool updating{};
+    // On UPDATING only the local target was read. Never consume the reply
+    // or compare the hunter's own selectors to a donor's effective ones.
+    bool updatingTarget(const Settings& last)const{
+        return updating&&last.path==Path::snapshot&&config.module==last.module&&
+            config.tracks==last.tracks&&config.scaleTable==last.scaleTable&&
+            config.restTable==last.restTable&&config.sex==last.sex&&
+            (last.mode==WMP_FACE_DONOR_V1||config.selectors==last.selectors);
+    }
     bool matches(const Stamp& other,const Four& sample)const{
         return config==other.config&&publication==other.publication&&
             (!publication||(y==other.y&&y==sample));
@@ -108,7 +117,8 @@ inline bool select(const Request& req,Stamp& stamp,bool preview){
         else if(nativeDonor(module,req,preview))return true;
     }__finally{if(module)FreeLibrary(module);}
     if(result==WMP_FACE_OK)return take(req,out,stamp);
-    if(result==WMP_FACE_UPDATING||result==WMP_FACE_UNCERTAIN)return false;
+    if(result==WMP_FACE_UPDATING){stamp.updating=true;return false;}
+    if(result==WMP_FACE_UNCERTAIN)return false;
     stamp.config.path=query?Path::unknown:Path::oldPlugin;
     return true;
 }
