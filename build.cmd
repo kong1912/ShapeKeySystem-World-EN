@@ -31,7 +31,7 @@ cl /nologo /TC /O2 /MT /W3 /c %ZFLAGS% /I"%SH%" "%SH%\Zydis.c" /Fo"%B%\Zydis.obj
 cl /nologo /utf-8 /O2 /MT /EHsc /I. /I"%SRC%" /std:c++latest /c /MP %ZFLAGS% /I"%SH%" "%SH%\safetyhook.cpp" "%SRC%\分人绘制.cpp" || exit /b 1
 set "FLAGS=/nologo /std:c++20 /utf-8 /O2 /MT /EHsc /I. /I"%SRC%" /DUNICODE /D_UNICODE"
 set "LIBS=d3d12.lib user32.lib comctl32.lib gdi32.lib normaliz.lib gdiplus.lib shlwapi.lib uxtheme.lib"
-cl %FLAGS% /MP /LD "%SRC%\游戏内形态键.cpp" "%SRC%\中文面板.cpp" "%SRC%\表情镜窗口.cpp" panel.res Zydis.obj safetyhook.obj 分人绘制.obj /Fe:"%B%\WorldShapeKeys.dll" /link %LIBS% /DELAYLOAD:d3d11.dll delayimp.lib /Brepro || exit /b 1
+cl %FLAGS% /MP /LD "%SRC%\游戏内形态键.cpp" "%SRC%\中文面板.cpp" "%SRC%\表情镜窗口.cpp" "%SRC%\EnglishUI.cpp" panel.res Zydis.obj safetyhook.obj 分人绘制.obj /Fe:"%B%\WorldShapeKeys.dll" /link %LIBS% /DELAYLOAD:d3d11.dll delayimp.lib /Brepro || exit /b 1
 if /i "%~1"=="--dll-only" exit /b 0
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File "%ROOT%\tools\package.ps1" -StageOnly || exit /b 1
 exit /b 0

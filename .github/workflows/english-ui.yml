@@ -1,0 +1,37 @@
+# English fork: builds the plugin with the English panel layer on Windows,
+# runs the English layer test and the original offline tests, and uploads the DLL.
+name: English UI build
+
+on:
+  push:
+    branches: [main, english-*]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: English layer test
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%V in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%V\VC\Auxiliary\Build\vcvars64.bat" >nul
+          mkdir build-en
+          cl /nologo /std:c++20 /utf-8 /EHsc /DUNICODE /D_UNICODE /Isrc /Fobuild-en\ /Febuild-en\test_english_ui.exe en\ui\test_english_ui.cpp src\EnglishUI.cpp user32.lib gdi32.lib comctl32.lib || exit /b 1
+          build-en\test_english_ui.exe
+      - name: Build DLL
+        shell: cmd
+        run: build.cmd --dll-only
+      - name: Original offline tests
+        shell: cmd
+        run: tools\test-offline.cmd
+      - name: Check the DLL imports the hooked functions
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%V in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%V\VC\Auxiliary\Build\vcvars64.bat" >nul
+          dumpbin /nologo /imports build\WorldShapeKeys.dll | findstr /i "SetWindowTextW CreateWindowExW SendMessageW DrawTextW GetTextExtentPoint32W"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WorldShapeKeys-English
+          path: build/WorldShapeKeys.dll
