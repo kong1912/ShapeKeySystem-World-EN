@@ -1,0 +1,35 @@
+{
+  "schema": "sks.names/1",
+  "labels": {
+    "まばたき": "Blink (both eyes)",
+    "ウィンク": "Wink (left eye closes)",
+    "ウィンク右": "Wink (right eye closes)",
+    "ウィンク２": "Wink 2 (left eye closes)",
+    "ｳｨﾝｸ２右": "Wink 2 (right eye closes)",
+    "笑い": "Smiling eyes",
+    "びっくり": "Surprised eyes",
+    "じと目": "Half-closed eyes",
+    "下瞼上げ": "Lower eyelid up",
+    "あ": "Mouth A",
+    "い": "Mouth I",
+    "う": "Mouth U",
+    "え": "Mouth E",
+    "お": "Mouth O",
+    "口角上げ": "Mouth corners up",
+    "口角下げ": "Mouth corners down",
+    "口横広げ": "Mouth wider",
+    "口横狭く": "Mouth narrower",
+    "口上": "Mouth up",
+    "口下": "Mouth down",
+    "上": "Brows up",
+    "下": "Brows down",
+    "困る": "Brows worried",
+    "怒り": "Brows angry",
+    "真面目": "Brows serious"
+  },
+  "sections": [
+    { "title": "Eyes", "before": "まばたき" },
+    { "title": "Mouth", "before": "あ" },
+    { "title": "Brows", "before": "上" }
+  ]
+}
