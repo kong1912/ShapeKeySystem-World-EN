@@ -466,7 +466,8 @@ void adjustGain(int value){
 void changeWeight(){
     if(cancelDrag)return;
     auto k=key();auto m=mesh();if(!k||!m)return;
-    auto group=master()?selection()->group:nullptr;
+    auto selected=selection();if(!selected)return;
+    auto group=selected->master()?selected->group:nullptr;
     if(group&&allPinned(*group)){tell(L"全部网格已独立，请展开后恢复跟随。");return;}
     const auto* previous=edited();
     bool alreadyManual=group?current->masters.contains(group->id):previous&&(m->relative?previous->manual.contains(k->name):previous->time.has_value());
@@ -478,6 +479,17 @@ void changeWeight(){
         if(group)p.masters[group->id]=value;
         else{auto& e=p.rows[rowId()];if(m->relative)e.manual[k->name]=value;else e.time=value;}
     })){
+        if(m->relative&&localTarget.id){
+            auto& db=combo::service();std::lock_guard guard(db.lock);
+            if(auto* actor=db.lookup(localTarget)){
+                if(group){
+                    for(auto [i,j]:group->members){
+                        auto& row=outfit->rows[i];
+                        if(!pinned(row,row.mesh->keys[j]))actor->panelEdit(row,j,true);
+                    }
+                }else actor->panelEdit(outfit->rows[selected->row],selected->key,false);
+            }
+        }
         if(!alreadyManual)InvalidateRect(h(Keys),nullptr,FALSE);
         InvalidateRect(h(Slider),nullptr,FALSE);
         syncMode();tell(L"手动预览中");showKey(false);refreshStatus();

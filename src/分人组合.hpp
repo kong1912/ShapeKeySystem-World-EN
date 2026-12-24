@@ -96,6 +96,27 @@ struct Snapshot {
     std::vector<Row> rows;
     std::vector<Blend> blends;
     std::map<Address,Owners> leases;
+    // Runtime only. A saved profile is still the base layer. An actual slider
+    // gesture supersedes older single-key requests on this mount only.
+    struct PanelOrder {
+        T master{},pin{},held{};
+        void resolve(const WSK_Key& k,const RowSettings* edit,Target*& aim,Blend& blend){
+            held=0;
+            // The worker may still have a pre-gesture profile. Keep the
+            // gesture for the next frame, but never apply it without a value.
+            if(!edit||!(k.flags&WSK_MANUAL))return;
+            const T through=edit->manual.contains(k.name)?pin:master;
+            if(aim){
+                if(aim->channel||!aim->token||aim->token>through)return;
+                held=aim->token;
+                aim=nullptr;
+                blend={};
+            }else if(!blend.channel&&blend.token&&blend.token<=through){
+                blend={}; // released between the gesture and this frame
+            }
+        }
+    };
+    std::unordered_map<U,PanelOrder> panelOrders;
     std::vector<const Preset*> presets;
     const Preset* automatic{};
     const Preset* loaded{};
@@ -152,18 +173,37 @@ struct Snapshot {
             for(U i=rows.back().first;i<rows.back().end;++i)
                 if(!m.relative||equipmentDelta(m,1+i-rows.back().first))keys[i].flags|=WSK_EQUIPMENT;
     }
-    // A lease or its exit ramp is the final layer on the local expression
-    // slider. The UI must also verify the actor handle before reading this.
-    std::optional<float> controlledValue(const EquippedRow& row,size_t index)const{
-        if(actor.status!=WSK_OK||(actor.kind!=WSK_LOCAL&&actor.kind!=WSK_PREVIEW))return {};
+    const WSK_Key* panelKey(const EquippedRow& row,size_t index)const{
+        if(actor.kind!=WSK_LOCAL&&actor.kind!=WSK_PREVIEW)return {};
         if(!row.mesh||!index||index>=row.mesh->keys.size())return {};
         for(auto& r:rows)if(r.part==U(row.part)&&r.ordinal==row.mesh->ordinal){
             const auto offset=row.mesh->relative?index-1:0;
             if(offset>=r.end-r.first)return {};
             const auto& k=keys[r.first+offset];
-            if(k.status==WSK_OK&&k.owner[0]&&row.signature==k.signature&&canonical(row.id.first)==k.path&&
-               (row.mesh->relative?row.mesh->keys[index].name==k.name:bool(k.flags&WSK_ABSOLUTE)))return k.current;
+            if(row.signature==k.signature&&canonical(row.id.first)==k.path&&
+               (row.mesh->relative?row.mesh->keys[index].name==k.name:bool(k.flags&WSK_ABSOLUTE)))return &k;
         }
+        return {};
+    }
+    void panelEdit(const EquippedRow& row,size_t index,bool master){
+        if(!serial)return;
+        auto k=panelKey(row,index);
+        if(!k||!row.mesh->relative||blocked(*k))return;
+        auto& b=blends[k->id-1];
+        if(!leases.contains({WSK_VALUE,k->id})&&(b.owner.empty()||b.channel))return;
+        auto& order=panelOrders[k->id];
+        (master?order.master:order.pin)=serial;
+        if(!b.channel)order.held=b.token;
+        if(b.releasing)b={};
+    }
+    bool panelHolds(U key,T order)const{
+        auto it=panelOrders.find(key);
+        return order&&it!=panelOrders.end()&&it->second.held==order;
+    }
+    std::optional<float> controlledValue(const EquippedRow& row,size_t index)const{
+        auto k=panelKey(row,index);
+        if(actor.status==WSK_OK&&k&&k->status==WSK_OK&&k->owner[0]&&
+           !panelHolds(k->id,blends[k->id-1].token))return k->current;
         return {};
     }
     bool matches(const Preset& p)const{
@@ -416,6 +456,10 @@ struct Snapshot {
                 k.status=paused?WSK_DISABLED:WSK_OK;
                 auto& b=blends[i];
                 if(paused){b={};k.current=k.target=0;k.owner[0]=0;k.base=base;k.flags&=~WSK_BLENDING;continue;}
+                // Keep the lease alive for Follow. Renewals preserve its order,
+                // while a changed target takes over from the current slider value.
+                if(!panelOrders.empty())if(auto p=panelOrders.find(k.id);p!=panelOrders.end())
+                    p->second.resolve(k,edit,aim,b);
                 b.apply(k,base,aim,now);
                 if(!b.owner.empty()){
                     if(time)pose.time=k.current;

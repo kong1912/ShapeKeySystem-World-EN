@@ -147,6 +147,9 @@ inline int applyEdit(Snapshot& a,const S& owner,const WSK_Edit& e,WSK_Result& re
     }
     l.fade={e.enterMs,e.exitMs,e.curve};l.until=now+(e.ttlMs?e.ttlMs:500);
     auto best=winner(set,now);put(result.owner,best->owner);
+    if(!a.paused&&id.op==WSK_VALUE&&a.panelHolds(id.key,best->order)){
+        result.owner[0]=0;return WSK_CONFLICT;
+    }
     if(best!=&l)return WSK_CONFLICT;
     if(a.paused)return WSK_DISABLED;
     return result.missing?WSK_PARTIAL:WSK_PENDING;
@@ -202,6 +205,7 @@ inline int claims(WSK_Target t,WSK_Claim* items,U cap)noexcept{
                     item.remainingMs=U(l.until-now);item.priority=l.priority;
                     item.status=&l!=best?WSK_CONFLICT:a->paused?WSK_DISABLED:
                         l.order>a->applied?WSK_PENDING:WSK_OK;
+                    if(item.status==WSK_OK&&id.op==WSK_VALUE&&a->panelHolds(id.key,l.order))item.status=WSK_CONFLICT;
                     if(item.status==WSK_OK&&id.op==WSK_GROUP)
                         for(auto& e:a->entries)if(e.type==WSK_LIST_GROUP&&id.name==e.group)item.status=e.status;
                     if(item.status==WSK_OK&&id.op==WSK_PRESET&&a->audition)item.status=WSK_CONFLICT;

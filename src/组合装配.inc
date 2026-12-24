@@ -7,16 +7,14 @@ struct CombinePiece {
     uint64_t va{},generation{};
     unsigned size{};
     bool operator==(const CombinePiece&)const=default;
-    static CombinePiece describe(const Slot& s,bool keyedOnly){
-        if(!s.ready)return {};
+    static CombinePiece describe(const Slot& s,bool detailed){
+        // A transient unkeyed slot must not revoke the actor's overrides on
+        // other pieces. Losing a keyed slot still changes its identity to {}.
+        if(!s.ready||s.active.rows.empty())return {};
         const auto& p=s.active;
-        // An unkeyed NPC part or optional face cannot affect a plan: fresh.add enumerates only
-        // active rows. Remove it from both the bind and acceptance comparisons.
-        // A formerly keyed slot going missing still changes its tuple to {}.
-        if(keyedOnly&&p.rows.empty())return {};
         const auto& e=p.id;
         CombinePiece result{s.epoch,e.model,e.part};
-        if(keyedOnly){
+        if(detailed){
             result.npcPart=e.attachment;
             result.backing=e.backing;result.rows=e.rows;result.indices=e.indices;
             result.resource=reinterpret_cast<uintptr_t>(e.resource);result.va=e.va;
