@@ -1,0 +1,613 @@
+# World ShapeKeys English panel table. Format: Chinese<TAB>English, C escapes (\n). Lines starting with # are comments.
+身体	Body
+手套	Gloves
+面部	Face
+视线	Gaze
+表情	Expression
+头部	Head
+手臂	Arms
+腰部	Waist
+腿部	Legs
+脸部	Face
+  ·  无位移	  ·  no offset
+  · 已绑定 	  · bound 
+混合方案 · 分网格跟随	Mixed profile · per-mesh follow
+脸型	Face shape
+服装	Clothing
+头发	Hair
+饰品	Accessories
+其他	Other
+等待猎人	Waiting for hunter
+等待猎人或装备载入	Waiting for hunter or equipment to load
+正在核对装备	Checking equipment
+混搭装备  ·  未检测到形态键	Mixed equipment  ·  no shape keys found
+当前装备未检测到形态键	No shape keys found on current equipment
+  ·  未检测到形态键	  ·  no shape keys found
+ 个带形态键的网格	 meshes with shape keys
+求值时间 · 	Eval time · 
+请选择形态键	Select a shape key
+原生信号	Native signal
+各网格绑定不同 · 展开查看	Bindings differ per mesh · expand to view
+方案公式 · 	Profile formula · 
+原生信号 · 继承	Native signal · inherited
+全部独立 · 展开后恢复跟随	All independent · expand to resume follow
+各网格不同	Differs per mesh
+总值	Total
+ 个网格	 meshes
+ 独立	 independent
+主题仅本次生效	Theme for this session only
+原方案读取失败	Couldn't read the old profile
+有未保存的修改	Unsaved changes
+方案已同步	Profile synced
+等待驱动	Waiting for driver
+自动表情	Auto expression
+手动权重	Manual weight
+循环演示	Loop demo
+游戏动作帧	Game motion frame
+已暂停	Paused
+峰值 左	Peak L
+ 右	 R
+自动表情 · 当前方案	Auto expression · current profile
+等待原生脸部信号	Waiting for native face signal
+自动表情模式可查看原生信号	Native signals show in auto expression mode
+角色方案公式	Character profile formula
+采集中或缺少对应骨骼	Sampling, or matching bone missing
+已读到 	Read 
+ 路原生信号	 native signals
+各网格绑定不同，展开后可单独修改	Bindings differ per mesh; expand to edit each
+清除动作帧	Clear motion frame
+记住动作帧	Remember motion frame
+已记动作 	Saved motion 
+ · 第 	 · frame 
+ 帧	
+当前动作 	Current motion 
+可试播，等待原生动作帧	Can test-play; waiting for native motion frame
+手动预览中 · 恢复跟随后可试播	Manual preview · resume follow to test-play
+伸舌 · 自定动作触发	Tongue out · custom motion trigger
+当前幅度已恢复默认	Strength reset to default
+仅调整当前方案的自动表情，保存后沿用	Only changes this profile's auto expression; kept after saving
+全部网格已独立，请展开后恢复跟随。	All meshes are independent; expand to resume follow.
+手动预览中	Manual preview
+已恢复跟随	Follow resumed
+绑定已应用，保存方案后下次启动生效。	Bindings applied. Save profile to keep them next launch.
+当前装备没有可驱动的匹配键。	Current equipment has no drivable matching keys.
+已自动识别 	Auto-detected 
+已套用 	Applied 
+ · 绑定 	 · bound 
+ 项	 items
+关闭表情镜	Close expression mirror
+打开表情镜	Open expression mirror
+表情镜窗口启动失败	Expression mirror window failed to start
+伸舌动作帧已更新。保存方案后，下次进入游戏会沿用。	Tongue-out motion frame updated. Save profile to keep it next time.
+已请求重采中性脸。采集时请保持自然表情约一秒。	Neutral face resample requested. Keep a natural face for about a second.
+驱动模式已切换。	Drive mode switched.
+中文	Chinese
+   收起	   Collapse
+等待装备载入形态键	Waiting for equipment to load shape keys
+自动识别角色	Auto-detect character
+清空	Clear
+全部形态键	All shape keys
+当前角色方案	Current character profile
+眼部与视线	Eyes and gaze
+眉部	Brows
+口部	Mouth
+已绑定信号	Signal bound
+有手动权重	Has manual weight
+鼻部与面颊	Nose and cheeks
+未翻译	Untranslated
+恢复跟随	Resume follow
+展开高级设置	Show advanced settings
+驱动模式	Drive mode
+沿用原配置	Use existing config
+不绑定	Unbound
+暂停并还原	Pause and restore
+同场诊断	Same-scene diagnostics
+上一位	Previous
+下一位	Next
+重采中性脸	Resample neutral face
+试播伸舌	Test tongue out
+眨眼幅度	Blink strength
+眉毛幅度	Brow strength
+睁眼与眯眼	Eye open and squint
+视线幅度	Gaze strength
+口型幅度	Mouth shape strength
+嘴角幅度	Mouth corner strength
+恢复默认	Reset to default
+主界面浅色	Main panel light
+主界面深色	Main panel dark
+表情镜浅色	Mirror light
+表情镜深色	Mirror dark
+保存方案	Save profile
+无法展开高级设置，请重试。	Couldn't open advanced settings, please try again.
+返回设置	Back to settings
+收起高级设置	Hide advanced settings
+等待设备	Waiting for device
+入口兼容检查	Entry compatibility check
+绘制段兼容检查	Draw segment compatibility check
+出口兼容检查	Exit compatibility check
+创建入口	Create entry
+创建出口	Create exit
+指令长度检查	Instruction length check
+启用出口	Enable exit
+启用入口	Enable entry
+已就绪	Ready
+捏脸	Face edit
+键组	Key groups
+条件规则	Rules
+动画	Animation
+驱动	Drivers
+面捕	Face capture
+预设管理	Presets
+功能页打开失败，请重试	Couldn't open the tool page, please try again
+底层权重	Base weight
+周期眨眼	Periodic blink
+呼吸	Breathing
+血量百分比	Health %
+受伤	Hurt
+治疗	Heal
+动作编号	Motion ID
+动作帧	Motion frame
+战斗状态	Combat state
+按住互动	Hold to interact
+外部面捕	External face capture
+原生脸可用	Native face available
+选档预览	Save-select preview
+面捕 · 	Face capture · 
+等待输入…	Waiting for input…
+编辑角色	Edit character
+预设	Preset
+找键	Find key
+捏脸与试调	Face edit and tries
+键组与选项	Key groups and options
+动画轨道	Animation tracks
+信号驱动	Signal drivers
+面捕映射	Face capture mapping
+显示别名	Display alias
+备注	Note
+分组名称	Group name
+点箭头展开，单独试调后可恢复跟随。	Click the arrow to expand; after a single try you can resume follow.
+编辑草稿	Edit draft
+上方控制生效预设。下方的键追加到草稿末项。	The top controls the active preset. Keys below are added to the draft's last item.
+触发信号	Trigger signal
+触发区间	Trigger range
+组合方式	Combine
+新规则使用左侧键与数值。预览后可按住测试互动。	New rules use the key and value on the left. After preview, hold to test interact.
+时长 ms	Duration ms
+变化曲线	Curve
+播放方式	Playback
+可导入 .wsk 动画，或拖动滑块录制选中键。	Import a .wsk animation, or drag a slider to record the selected key.
+面捕通道	Capture channel
+输入信号	Input signal
+增益	Gain
+偏移	Offset
+平滑 ms	Smoothing ms
+映射到左侧键。按住互动会向 in.touch 发送 1。	Maps to the key on the left. Hold to interact sends 1 to in.touch.
+自动匹配同名键与角色方案。预览需面捕桥。	Auto-match same-name keys and character profiles. Preview needs the capture bridge.
+组合预设	Combination presets
+生效对象	Applies to
+优先级	Priority
+预设按装备载入，优先级 0 仅手动启用。保存后点重扫。	Presets load by equipment; priority 0 = manual only. Rescan after saving.
+请选择角色	Select a character
+ · 无位移	 · no offset
+独立	independent
+已写入草稿，点击预览查看效果	Written to draft; click preview to see it
+条件	Conditions
+规则已加入草稿。预览后满足条件才会生效	Rule added to draft. After preview it works only when the conditions are met
+动画示例供本机和选档角色预览	Animation examples preview on your own and save-select characters
+未识别到角色方案，请导入适合该模型的动画文件	No character profile recognised; import an animation file made for this model
+此方案未安装对应示例，仍可导入 .wsk 动画	No example installed for this profile; you can still import a .wsk animation
+当前模型没有示例中的动画键	The current model has none of the example's animation keys
+ 条轨道已放入草稿，点预览播放	 tracks put in the draft; click preview to play
+手机面捕只连接本机或选档角色	Phone face capture only connects to your own or the save-select character
+未识别到可用的角色方案或面捕键，请逐项添加映射	No usable character profile or capture keys found; add mappings one by one
+已匹配 	Matched 
+ 个面捕键，点预览连接本机面捕桥	 capture keys; click preview to connect the local capture bridge
+已将草稿绑定到所选键的装备，保存后重扫生效	Draft bound to the selected key's equipment; rescan after saving
+暂无输入	No input yet
+面捕仅用于本机猎人和选档	Face capture is only for your own hunter and save select
+添加映射并预览后启用面捕	Add a mapping and preview to enable face capture
+已接收 52 路系数	Receiving 52 coefficients
+等待新的 52 路数据	Waiting for new 52-channel data
+左眼闭合	Left eye close
+右眼闭合	Right eye close
+张嘴	Mouth open
+左眉抬起	Left brow up
+右眉抬起	Right brow up
+左眉压低	Left brow down
+右眉压低	Right brow down
+左眉头挑起	Left inner brow up
+右眉头挑起	Right inner brow up
+向上看	Look up
+向下看	Look down
+向角色左侧看	Look to character's left
+向角色右侧看	Look to character's right
+左嘴角上扬	Left mouth corner up
+右嘴角上扬	Right mouth corner up
+左嘴角下压	Left mouth corner down
+右嘴角下压	Right mouth corner down
+左嘴角外拉	Left mouth corner out
+右嘴角外拉	Right mouth corner out
+左嘴角内收	Left mouth corner in
+右嘴角内收	Right mouth corner in
+左眉头向内收拢	Left inner brow together
+右眉头向内收拢	Right inner brow together
+左惊讶眉	Left surprised brow
+右惊讶眉	Right surprised brow
+左眼收紧	Left eye squint
+右眼收紧	Right eye squint
+左眼睁大	Left eye wide
+右眼睁大	Right eye wide
+左笑眼	Left smiling eye
+右笑眼	Right smiling eye
+左眼半合	Left eye half-closed
+右眼半合	Right eye half-closed
+左腮外鼓	Left cheek puff
+右腮外鼓	Right cheek puff
+撮唇 U	Pucker U
+圆口 O	Round mouth O
+横展小开口 I	Small wide mouth I
+横展开口 E	Wide mouth E
+左侧抿唇	Left lip press
+右侧抿唇	Right lip press
+信浓 · 左闭眼	Shinano · left eye close
+信浓 · 右闭眼	Shinano · right eye close
+信浓 · 左抬眉	Shinano · left brow up
+信浓 · 右抬眉	Shinano · right brow up
+开口 A	Open mouth A
+信浓 · 左嘴角外拉	Shinano · left mouth corner out
+信浓 · 右嘴角外拉	Shinano · right mouth corner out
+信浓 · 左嘴角内收	Shinano · left mouth corner in
+信浓 · 右嘴角内收	Shinano · right mouth corner in
+伸舌 · 自定动作或试播	Tongue out · custom motion or test-play
+左眼球向角色左侧	Left eyeball to character's left
+右眼球向角色左侧	Right eyeball to character's left
+左眼球向角色右侧	Left eyeball to character's right
+右眼球向角色右侧	Right eyeball to character's right
+左眼球向上	Left eyeball up
+右眼球向上	Right eyeball up
+左眼球向下	Left eyeball down
+右眼球向下	Right eyeball down
+左上唇抬高	Left upper lip up
+右上唇抬高	Right upper lip up
+左下唇压低	Left lower lip down
+右下唇压低	Right lower lip down
+左上唇内卷估计	Left upper lip roll (est.)
+右上唇内卷估计	Right upper lip roll (est.)
+左下唇内卷估计	Left lower lip roll (est.)
+右下唇内卷估计	Right lower lip roll (est.)
+左鼻翼上提	Left nose sneer
+右鼻翼上提	Right nose sneer
+左脸颊抬起	Left cheek raise
+右脸颊抬起	Right cheek raise
+左吸腮	Left cheek suck
+右吸腮	Right cheek suck
+左嘴角后收	Left mouth corner back
+右嘴角后收	Right mouth corner back
+左眉头压低	Left inner brow down
+右眉头压低	Right inner brow down
+左下眼睑上提	Left lower eyelid up
+右下眼睑上提	Right lower eyelid up
+左张口收圆估计	Left open round mouth (est.)
+右张口收圆估计	Right open round mouth (est.)
+左合口前撮估计	Left closed pucker (est.)
+右合口前撮估计	Right closed pucker (est.)
+左轻微提嘴角估计	Left slight smile (est.)
+右轻微提嘴角估计	Right slight smile (est.)
+双唇上移	Lips up
+双唇下移	Lips down
+双唇左移	Lips left
+双唇右移	Lips right
+下唇上提	Lower lip up
+没有可联动的网格，请展开后恢复跟随	No meshes to link; expand and resume follow
+超出单批限制，请分网格调整	Over the per-batch limit; adjust per mesh
+当前驱动已暂停	Current driver is paused
+角色或装备已变化，请刷新	Character or equipment changed; please refresh
+当前通道不可用或已暂停	Current channel unavailable or paused
+部分键不可用	Some keys unavailable
+部分键已由其他来源控制	Some keys are controlled by another source
+已应用各网格的初始值	Applied each mesh's initial value
+总值已应用，独立网格保留	Total applied; independent meshes kept
+已单独试调，恢复跟随可归还	Tried on its own; resume follow to hand back
+手动	Manual
+跟随	Follow
+没有可用的装备通道	No usable equipment channel
+当前值	Current value
+渲染重连	Render reconnect
+部位重试	Part retry
+绘制重试	Draw retry
+驱动重试	Driver retry
+形态键系统	ShapeKey System
+浏览装备形态键，预览表情、绑定原生动作或打开独立表情镜。	Browse equipment shape keys, preview expressions, bind native motions or open the expression mirror.
+世界形态键	World ShapeKeys
+存档	Save
+存档预览	Save preview
+装备	Equipment
+当前装备	Current equipment
+下方可切换编辑角色，表情镜只显示我的猎人	Switch the edited character below; the mirror only shows my hunter
+方案	Profile
+角色方案	Character profile
+面部区域	Face area
+形态键	Shape keys
+⌕  搜索键名	⌕  Search key names
+当前形态键	Current shape key
+选择要编辑的角色	Choose the character to edit
+合并同名键	Merge same-name keys
+我的组合	My combination
+造型	Look
+造型一	Look 1
+直线	Linear
+平滑	Smooth
+缓入	Ease in
+缓出	Ease out
+阶跃	Step
+本机与选档	Local and save select
+队友	Teammates
+全部 NPC	All NPCs
+演出角色	Cutscene actors
+所有角色	All characters
+播放后保持	Hold after playing
+循环往返	Loop back and forth
+同时满足	All met
+任一满足	Any met
+说话示例	Talking example
+进食示例	Eating example
+刷新	Refresh
+重扫	Rescan
+切换	Switch
+读入草稿	Load draft
+收回所有来源	Take back all sources
+设定	Set
+初始值	Initial value
+清除试调	Clear tries
+加入别名与备注	Add alias and note
+添加映射	Add mapping
+新建规则	New rule
+追加条件	Add condition
+录制选中键	Record selected key
+生成轨道	Make track
+自动匹配	Auto match
+应用	Apply
+关闭组	Turn group off
+归还	Hand back
+新建	New
+追加键组	Add key group
+追加选项	Add option
+加入当前键	Add current key
+加入已试调键	Add tried keys
+预览草稿	Preview draft
+停止	Stop
+撤销	Undo
+重做	Redo
+导入文件	Import file
+导出文件	Export file
+保存个人预设	Save personal preset
+绑定所选装备	Bind selected equipment
+最长录制 60 秒，按当前键的最终权重采样	Records up to 60 s, sampling the current key's final weight
+预设名	Preset name
+键组名	Key group name
+选项名	Option name
+输入部位、名称或备注	Type part, name or note
+别名	Alias
+总值  ·  	Total  ·  
+ · 缺原脸输入	 · no native face input
+无原脸输入 · 暂不可用  	No native face input · unavailable for now  
+仅装备 · 无原脸输入  	Equipment only · no native face input  
+当前选项缺少 	Current option is missing 
+ 个键或输入	 keys or inputs
+部分键由优先级更高的来源控制	Some keys are controlled by a higher-priority source
+等待带形态键的装备，可先导入预设	Waiting for equipment with shape keys; you can import a preset first
+请在上方选择编辑角色	Choose the character to edit above
+译名文件读取失败，继续使用之前的词库	Couldn't read the name file; keeping the previous library
+预设加载失败，保留原有内容  ·  	Preset failed to load; keeping existing content  ·  
+实例已变更，请重新选择	Instance changed; please choose again
+已由其他来源控制	Controlled by another source
+当前通道不可用，请检查原脸和装备	Current channel unavailable; check the native face and equipment
+部分键缺失，保留有效项	Some keys missing; valid items kept
+当前已暂停	Currently paused
+目标不存在或数值超出范围	Target missing or value out of range
+已归还	Handed back
+本次试调生效，返回表情页时归还	This try is active; handed back when you return to the Expression page
+草稿预览中，可在键组页切换选项	Previewing draft; switch options on the Key groups page
+已退出草稿预览	Left draft preview
+已导入草稿，点预览确认。需要自动加载时保存到个人预设。	Draft imported; click preview to confirm. Save as a personal preset to load it automatically.
+已保存到 	Saved to 
+正在录制  ·  	Recording  ·  
+ 秒	 s
+角色已离场或换装，请重新选择	Character left or changed outfit; please choose again
+已申请重扫，装备代次将更新	Rescan requested; equipment generation will update
+已退出本窗口的试调与草稿预览	Left this window's tries and draft preview
+已收回当前实例的全部来源。其他插件可再次申请。	Took back all sources of the current instance. Other plugins can apply again.
+请选择预设，或到预设管理导入文件	Choose a preset, or import a file in Presets
+请先新建草稿，或在捏脸页加入当前键	Create a draft first, or add the current key on Face edit
+已建选项，请加入当前键或添加轨道、映射	Option created; add the current key, or a track or mapping
+请先加入一个键、规则、轨道或映射	Add a key, rule, track or mapping first
+请先在上方选择预设，或点导入文件	Choose a preset above first, or click Import file
+停止并插入	Stop and insert
+录制已结束，可在预设管理查看轨道	Recording finished; see the track in Presets
+操作未完成，检查草稿或当前选择  ·  	Not finished; check the draft or current selection  ·  
+未命名角色 	Unnamed character 
+未命名角色	Unnamed character
+我的猎人	My hunter
+选档猎人	Save-select hunter
+队友 	Teammate 
+过场 · 	Cutscene · 
+未知角色	Unknown character
+  ·  实例 	  ·  instance 
+\n带键装备  	\nKeyed equipment  
+\n共 	\nTotal 
+ 项  ·  	 items  ·  
+ 个分隔行	 separator rows
+ 条时间轴	 timelines
+ 个键	 keys
+未知装备	Unknown equipment
+混搭	Mixed
+未收录套装	Unlisted set
+【	[
+】服装	] outfit
+、	, 
+、未知装备	, unknown equipment
+（	(
+）	)
+腕部	Wrists
+差分缓存已变化	Variant cache changed
+独立缓冲已达上限	Own buffer limit reached
+中性顶点不符	Neutral vertices don't match
+回读堆不能作顶点源	Readback heap can't be a vertex source
+顶点堆查询失败	Vertex heap query failed
+顶点堆不兼容	Vertex heap incompatible
+顶点资源不符	Vertex resource mismatch
+顶点写入已拦截	Vertex write blocked
+等待独立绘制	Waiting for own draw
+显卡读回异常	GPU readback error
+渲染设备变化	Render device changed
+网格无法唯一匹配	Mesh can't be matched uniquely
+等待顶点资源	Waiting for vertex resource
+装备已切换	Equipment switched
+模型校验未通过	Model check failed
+部位校验未通过	Part check failed
+混搭装备	Mixed equipment
+混搭 · 	Mixed · 
+多方案	Several profiles
+待识别	To be recognised
+身份失效	Identity invalid
+等待初始化	Waiting to initialise
+换装交接中	Changing outfit
+差分来源待核	Variant source to check
+核对差分	Checking variant
+正在装载	Loading
+无形态键	No shape keys
+仅装备 · 无原脸输入	Equipment only · no native face input
+未找到原脸	Native face not found
+骨架不适用	Skeleton not supported
+等待原生脸	Waiting for native face
+本机控制	Local control
+缺少信号	Signal missing
+短时缺帧	Brief frame gap
+等待绘制	Waiting to draw
+正常保持	Holding normally
+原生更新	Native update
+ 毫秒	 ms
+◆  同场诊断	◆  Same-scene diagnostics
+正在核对同场装备与绘制状态…	Checking same-scene equipment and draw state…
+同场 	In scene 
+ 人   ·   有键 	 people   ·   with keys 
+ 人   ·   独立绘制 	 people   ·   own draw 
+ 人	 people
+猎人 	Hunter 
+  ·  有键 	  ·  keyed 
+  ·  独绘 	  ·  own draw 
+名册失效 · 等待本机定位	Roster invalid · waiting for local position
+本机	Local
+演出 	Scene 
+等待装备	Waiting for equipment
+   ·   自定义	   ·   custom
+ 关节	 joints
+原生  	Native  
+中性待机	Neutral idle
+未采样	Not sampled
+缺帧保持	Holding through frame gap
+暂无有效输入	No valid input yet
+更新中	Updating
+保持 	Hold 
+ · 探测	 · probe
+本机直绘	Local direct draw
+无独立绘制	No own draw
+绘制  	Draw  
+前	ago
+暂无绘制记录	No draw record yet
+仅控制本机	Controls local only
+中性采样 	Neutral sample 
+临时参考	Temporary reference
+校正中 	Calibrating 
+中性已标定	Neutral calibrated
+眯眼校正 	Squint correction 
+眯眼参考	Squint reference
+未驱动	Not driven
+等待猎人进入场景	Waiting for hunter to enter the scene
+分人绘制  	Per-character draw  
+ · 代码 	 · code 
+后重试	then retry
+艾露面部（单眼同步）	Palico face (eyes synced)
+艾露面部（身体内置）	Palico face (in body)
+艾露面部（独立）	Palico face (separate)
+人形面部	Human face
+无适用信号	No usable signal
+  ·  仅查看	  ·  view only
+ 次	 times
+独立缓冲  	Own buffer  
+ MiB   ·   已复用 	 MiB   ·   reused 
+世界形态键 · 表情镜	World ShapeKeys · Expression mirror
+半身	Half body
+全身	Full body
+左转	Turn left
+右转	Turn right
+＋	+
+复位镜头	Reset camera
+自由	Free
+经典	Classic
+手动预览	Manual preview
+动作播放	Motion playback
+等待信号	Waiting for signal
+表情镜暂不可用	Expression mirror unavailable for now
+正在载入装备	Loading equipment
+当前外观缺少可用模型或贴图，请切换装备	Current outfit has no usable model or textures; switch equipment
+正在读取本机模型与贴图	Reading local models and textures
+正在等待本地角色与装备姿态	Waiting for local character and equipment pose
+全身镜	Full-body mirror
+表情镜	Expression mirror
+经典渲染	Classic render
+经典回退	Classic fallback
+通用材质	General material
+混合材质	Mixed material
+材质近似	Material approximate
+场景光照	Scene lighting
+棚光	Studio light
+动作同步	Motion sync
+差分同步	Variant sync
+部分差分	Partial variant
+默认显隐	Default visibility
+当前装备  ·  实时预览	Current equipment  ·  live preview
+独立脸模	Separate face model
+未知套装	Unknown set
+浴场套	Bath set
+冰狼套	Frostfang set
+眼部	Eyes
+眼睑	Eyelids
+睫毛	Lashes
+眼部细节	Eye details
+眼部调整	Eye adjustments
+口部调整	Mouth adjustments
+口腔细节	Mouth interior
+脸型调整	Face shape adjustments
+原名	Original
+双语	Both
+点击展开 · 拖动移窗	Click to expand · drag to move
+收起界面	Collapse panel
+正在保存方案…	Saving profile…
+已保存，下次启动自动载入。	Saved; loads automatically next launch.
+已保存快照，仍有新的修改。	Snapshot saved; there are newer changes.
+保存失败，请检查方案目录或可用空间。	Save failed; check the profile folder or free space.
+装备已更换，请在面板更新后再保存。	Equipment changed; save again after the panel updates.
+无法创建方案快照。	Couldn't create a profile snapshot.
+怪物猎人：世界／冰原 - 形态键系统	Monster Hunter: World / Iceborne - ShapeKey System
+鼻颊	Nose and cheeks
+主界面	Main panel
+配色自动保存	Colours save automatically
+浅色	Light
+深色	Dark
+收起	Collapse
+✎ 手动	✎ Manual
+混合	Mixed
+∞ 绑定	∞ Bound
+− 静音	− Muted
+未识别到角色	No character recognised
+选择预设	Choose a preset
+暂无预设	No presets yet
+请先预览或切换预设	Preview or switch a preset first
+选择选项	Choose an option
+未命名网格 	Unnamed mesh 
+形态网格	shape meshes
+部分未匹配	some unmatched
+网格	meshes
+左眼	L eye
+右眼	R eye
