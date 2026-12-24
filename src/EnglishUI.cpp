@@ -43,7 +43,7 @@ const Pair builtinTable[] = {
 struct Table {
     bool enabled = true;
     std::unordered_map<std::wstring, std::wstring> exact;
-    std::vector<std::pair<std::wstring, std::wstring>> parts;  // longest first
+    std::vector<std::pair<std::wstring, std::wstring>> parts;  // most Chinese characters first
 };
 
 bool isCjk(wchar_t c) {
@@ -111,7 +111,10 @@ Table& table() {
             // A lone character such as "前" only matches whole strings; fragments like " 帧" can match inside.
             if (cjkCount(zh) >= 2 || (cjkCount(zh) == 1 && zh.size() >= 2)) t.parts.emplace_back(zh, en);
         std::sort(t.parts.begin(), t.parts.end(),
-                  [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
+                  [](const auto& a, const auto& b) {  // most Chinese characters first, then longest
+                      auto ca = cjkCount(a.first), cb = cjkCount(b.first);
+                      return ca != cb ? ca > cb : a.first.size() > b.first.size();
+                  });
     });
     return t;
 }
