@@ -108,7 +108,8 @@ Table& table() {
         for (const auto& p : builtinTable) t.exact[unescape(p.zh)] = unescape(p.en);
         readOverrides(dir + L"ui_en.tsv", t.exact);
         for (const auto& [zh, en] : t.exact)
-            if (cjkCount(zh) >= 2) t.parts.emplace_back(zh, en);  // single characters only match whole strings
+            // A lone character such as "前" only matches whole strings; fragments like " 帧" can match inside.
+            if (cjkCount(zh) >= 2 || (cjkCount(zh) == 1 && zh.size() >= 2)) t.parts.emplace_back(zh, en);
         std::sort(t.parts.begin(), t.parts.end(),
                   [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
     });
