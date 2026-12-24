@@ -122,6 +122,7 @@
 {L"返回设置",L"Back to settings"},
 {L"收起高级设置",L"Hide advanced settings"},
 {L"等待设备",L"Waiting for device"},
+{L"等待 DLSS 启动",L"Waiting for DLSS to start"},
 {L"入口兼容检查",L"Entry compatibility check"},
 {L"绘制段兼容检查",L"Draw segment compatibility check"},
 {L"出口兼容检查",L"Exit compatibility check"},

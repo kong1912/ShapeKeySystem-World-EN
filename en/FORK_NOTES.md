@@ -18,19 +18,23 @@ Only these files are added. Nothing from the original is edited, moved or delete
 | `en/examples/english_names_mmd.json` | Example file that shows English names for common MMD face keys in the panel |
 | `en/FORK_NOTES.md` | This page |
 
+Changed in the plugin code:
+
+- **English panel**: `src/EnglishUI.cpp`, `src/EnglishUI_table.inc` and one file name in `build.cmd`. See [ui/README.md](ui/README.md).
+- **Works with the `mhw_dlss` mod** (Astera Loader): `src/分人绘制.cpp` and `.hpp`. That mod checks the game's drawing code before it starts and stays on "Starting" if another mod changed it first. The plugin now lets it start first, for at most 2 minutes, then adds its own hooks. Without `mhw_dlss` nothing changes.
+
 Not changed, on purpose:
 
-- **The plugin code and DLL.** The in-game panel is still Chinese. An English panel needs the code changed and the DLL rebuilt on Windows with Visual Studio 2022 Build Tools, then tested in game.
 - **`assets/labels.json`** (the built-in Chinese key name library). It belongs to Dimcirui's project and is used with permission; it is not under GPL, so we don't modify it.
 - Code comments are already in English in the original.
 
-Because the fork only adds new files, updates from the original merge without conflicts.
+The fork mostly adds new files, so updates from the original usually merge without conflicts. The files named above are the exceptions.
 
 ## Keeping up with the original
 
 The original gets updates almost daily. To pull them in:
 
-1. On GitHub, open this fork and click **Sync fork → Update branch**. That's all, since our files don't clash with theirs.
+1. On GitHub, open this fork and click **Sync fork → Update branch**. If GitHub reports a conflict, it is in one of the files named above.
 2. When the original changes its docs, the English pages here go out of date. Compare the original's changes with:
 
    ```
