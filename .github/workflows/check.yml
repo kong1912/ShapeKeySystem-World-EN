@@ -1,0 +1,15 @@
+name: Check DLSS fix alone
+on:
+  push:
+    branches: [ci/mhw-dlss-start-check]
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build DLL
+        shell: cmd
+        run: build.cmd --dll-only
+      - name: Offline tests
+        shell: cmd
+        run: tools\test-offline.cmd
